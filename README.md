@@ -161,7 +161,7 @@ form generated from `plugin.yaml`.
 | `confidence_threshold` | `0.5` | Below this, the turn keeps the configured model and effort. One threshold for the whole deployment, whichever decider answers. |
 | `timeout_s` | `2.0` | Budget for the decision call. Any timeout leaves the request untouched. |
 | `default_model` | `deepseek-v4.1-flash` | Model used when the decision is below threshold. |
-| `default_effort` | `medium` | Effort used when the decision is below threshold. `low`/`medium`/`high` only: `max` is a vocabulary level, never the fallback of a degraded turn. |
+| `default_effort` | `high` | Effort pinned when the effort is undefined (unusable/absent answer or a degraded turn). `low`/`medium`/`high` only: `max` is a vocabulary level, never the fallback of a degraded turn. |
 | `context_turns` | `4` | Preceding turns sent to the decider as recent context. |
 | `route_per_turn` | `true` | Off routes once per session instead of once per user turn. |
 | `audit_enabled` | `true` | Append one JSONL record per turn under the plugin data directory. |
@@ -230,7 +230,13 @@ plugins:
         effort_maps:
           opencode-go:
             deepseek-v4.1-flash:
-              accepted: [low, medium, high, max]
+              accepted: [high, max]
+              overrides:
+                minimal: high
+                low: high
+                medium: high
+                xhigh: max
+                ultra: max
 ```
 
 #### Key differences between backends:
@@ -257,7 +263,13 @@ plugins:
               - "claude-opus-5-5: planning, orchestration, architecture, multi-step debugging and deep analysis"
   ```
   Its catalog (`ANTHROPIC_GRID`) carries one id per family, copied from the provider's own model list (the Hermes cache at `<HERMES_HOME>/provider_models_cache.json` → `anthropic`), and the effort caps are per family: `low`/`medium`/`high` on Sonnet and Opus, plus `max` on Haiku. `claude-sonnet-5-5` is the route's default model, i.e. what a degraded turn keeps. The level is written to `output_config.effort` inside the `output_config` the transport already built — never to a top-level `reasoning_effort`, which is not a Messages field, and never by adding the container itself.
-- **Effort verification**: Reasoning effort levels are never guessed. Each opt-in route declares its own contract in `effort.py`: `opencode-go` and `commandcode` both send the decided level as a top-level `reasoning_effort` (`low`/`medium`/`high`/`max`, with `xhigh` mapped onto `max` by the same declared override the Hermes core uses, probe-confirmed on 2026-10-20 against `POST https://opencode.ai/zen/go/v1/chat/completions` and `POST https://api.commandcode.ai/provider/v1/chat/completions` respectively), while `opencode-console` keeps omitting the plugin's own field. On `commandcode` that level rides beside the `extra_body.thinking` toggle the provider profile derives, never instead of it. A level outside a route's declared set (`minimal`, `none`, an unknown string) is omitted rather than clamped, and an operator `effort_maps` entry still overrides the built-in policy. That entry comes in two shapes: an `accepted` list, matched exactly — never clamped — and a `min`/`max` pair, which *is* a range: the applied level is clamped onto it and the question for that grid offers the union of its models' levels instead of their intersection (see the `anthropic` section below). That override is the custom path, not a merge: a matched model entry **replaces** the built-in policy's vocabulary, level for level — declare everything the route should accept, including any `xhigh → max` mapping, because nothing is inherited from the built-in policy. Add an entry only when deliberately narrowing a route; for `commandcode` the reference profile carries none. The entry also decides what the effort question may ask for: `max` is offered only where the route declares it — the operator's `effort_maps` entry, or (on `anthropic`) the route's own per-family cap, which is Haiku's `max` and nobody else's.
+- **Effort verification**: Reasoning effort levels are never guessed. Each opt-in route declares its own contract in `effort.py` with the model's **real measured ladder** plus explicit overrides so no rung falls into silence:
+  - `opencode-go` / `deepseek-v4.1-flash`: accepted `high`/`max`; overrides `minimal→high`, `low→high`, `medium→high`, `xhigh→max`, `ultra→max`. Probe of 2026-12-14: `GET https://opencode.ai/zen/go/v1/models` declares `capabilities.reasoning.effort = [low, high, max]` while the measured ladder was flat (low 236 / medium 235 / high 230 reasoning tokens, max 267), and the route validates nothing (`bogus-level` → HTTP 200).
+  - `commandcode` / `deepseek/deepseek-v4.1-flash`: accepted `medium`/`high`/`max`; overrides `minimal→medium`, `low→medium`, `xhigh→max`, `ultra→max`. Probe of 2026-12-14: the endpoint validates `off|low|medium|high|xhigh|max` (`minimal`/`none` → HTTP 400) and the measured ladder was low 213 / medium 310 / high 288 / max 352 reasoning tokens.
+  - `none` and `off` stay unmapped and are **omitted** (a disable is never turned into an enabled level), and so is any unknown string; `opencode-console` keeps omitting the plugin's own field. On `commandcode` the level rides beside the `extra_body.thinking` toggle the provider profile derives, never instead of it.
+  - An undefined effort — an absent/unusable answer or a degraded turn — is pinned to `high` (`default_effort`'s default since 0.9.0), never left to the transport's own default.
+  - The effort question offers only the route's accepted set (`high`/`max` on `opencode-go`, `medium`/`high`/`max` on `commandcode`) and the decider prompt states the route's floor and the cost of `max`. `hermes jev-effort-router status` prints the declared contracts as `effort <provider>/<model>: offered=[…] accepted=[…] overrides={…}` lines.
+  - An operator `effort_maps` entry still overrides the built-in policy. That entry comes in two shapes: an `accepted` list (with optional `overrides`), matched exactly — never clamped — and a `min`/`max` pair, which *is* a range: the applied level is clamped onto it and the question for that grid offers the union of its models' levels instead of their intersection (see the `anthropic` section below). That override is the custom path, not a merge: a matched model entry **replaces** the built-in policy's vocabulary, level for level — declare everything the route should accept, including any override mapping, because nothing is inherited from the built-in policy.
 
 ### Session selection reconciliation (`session_selection`)
 

@@ -224,6 +224,37 @@ def resolve_declared_effort(
     return None
 
 
+def declared_override_target(
+    model_id: Optional[str],
+    requested: Any,
+    *,
+    provider: str = "",
+    effort_maps: Optional[Mapping[str, Any]] = None,
+) -> Optional[str]:
+    """The accepted level a declared override maps ``requested`` onto, or ``None``.
+
+    Answers the one question the offered-set gates care about: when a requested level is not in
+    the offered set, does this route's declaration (operator map or built-in policy) name an
+    accepted target for it? Same rule as :func:`resolve_declared_effort`: the override must be
+    written down, its target must itself be accepted, and overrides never chain. ``None``
+    whenever there is no such override — the gates keep dropping the level instead of clamping
+    it, and a level accepted verbatim is not an override.
+    """
+    level = normalise_level(requested)
+    if level is None:
+        return None
+    policy = model_reasoning_policy(model_id, provider=provider, effort_maps=effort_maps)
+    if policy.omitted or not policy.wire_parameter or not policy.accepted_levels:
+        return None
+    declared = normalise_levels(policy.accepted_levels)
+    if not declared or level in declared:
+        return None
+    target = normalise_overrides(policy.overrides).get(level)
+    if target is not None and target in declared:
+        return target
+    return None
+
+
 def resolve_bounded_effort(
     requested: Any,
     accepted: Any,
@@ -563,16 +594,19 @@ OPENCODE_CONSOLE_REASONING_POLICIES: Dict[str, ModelReasoningPolicy] = {
 
 #: Explicit reasoning policies for the ``opencode-go`` generation model.
 #:
-#: Probed on 2026-10-20 against ``POST https://opencode.ai/zen/go/v1/chat/completions`` (the
-#: ``x-opencode-session`` header is mandatory) with ``deepseek-v4.1-flash``: the top-level
-#: ``reasoning_effort`` is the knob this route accepts, and its vocabulary is the DeepSeek V4 one
-#: the core already drives on this same wire (``low``/``medium``/``high``/``max``, ``xhigh``→``max``).
+#: The real ladder on this route is ``high``/``max``: the 2026-12-14 probe of
+#: ``GET https://opencode.ai/zen/go/v1/models`` declares ``capabilities.reasoning.effort`` =
+#: ``[low, high, max]`` for ``deepseek-v4.1-flash`` and a measured ladder (low 236 / medium 235 /
+#: high 230 / max 267 reasoning tokens) is flat until ``max``, and the route validates nothing
+#: (``bogus-level`` → HTTP 200), so the earlier "DeepSeek V4" vocabulary was an assumption the
+#: wire never enforced. The model is offered and accepts only ``high``/``max``; every other Hermes
+#: ladder rung is mapped by an explicit declared override so nothing is silently dropped.
 OPENCODE_GO_REASONING_POLICIES: Dict[str, ModelReasoningPolicy] = {
     "deepseek-v4.1-flash": ModelReasoningPolicy(
         provider="opencode-go",
         model_id="deepseek-v4.1-flash",
         wire_parameter="reasoning_effort",
-        accepted_levels=("low", "medium", "high", "max"),
+        accepted_levels=("high", "max"),
         evidence=(
             "Probe-confirmed on 2026-10-20 against POST https://opencode.ai/zen/go/v1/chat/completions "
             "(mandatory x-opencode-session header) for deepseek-v4.1-flash: reasoning_effort=low, "
@@ -580,22 +614,33 @@ OPENCODE_GO_REASONING_POLICIES: Dict[str, ModelReasoningPolicy] = {
             "reasoning_effort=max all returned HTTP 200, and the accepted responses carried reasoning_content "
             "plus usage.completion_tokens_details.reasoning_tokens. thinking=high returned HTTP 400 because "
             "this route requires thinking to be an object, so the parameter used is the top-level "
-            "reasoning_effort. The vocabulary mirrors the core's DeepSeek V4 contract, which "
-            "core/plugins/model-providers/opencode-zen already applies to deepseek-v4* ids on this same "
-            "wire: DEEPSEEK_V4_EFFORTS = (low, medium, high, max) with DEEPSEEK_V4_OVERRIDES = {xhigh: max}. "
-            "An out-of-vocabulary value also returns HTTP 200, so the route does not validate the value: "
-            "the accepted set is the contract, not a 400 boundary."
+            "reasoning_effort. An out-of-vocabulary value also returns HTTP 200 (bogus-level → 200 on "
+            "2026-12-14), so the route does not validate the value: the accepted set is the contract, not a "
+            "400 boundary. Re-probed on 2026-12-14: GET https://opencode.ai/zen/go/v1/models declares "
+            "capabilities.reasoning.effort = [low, high, max] for deepseek-v4.1-flash (and [high, max] for "
+            "the pro), and the measured ladder was low 236 / medium 235 / high 230 / max 267 reasoning "
+            "tokens — flat until max. The accepted set is therefore the real ladder high/max; every other "
+            "Hermes ladder rung is mapped onto it by an explicit declared override so no level is silently "
+            "ignored."
         ),
         omitted=False,
         decision=(
-            "The level chosen by Jev is written to the wire as reasoning_effort: low/medium/high verbatim, "
-            "max verbatim, and xhigh mapped to max by the declared override — the same mapping the core "
-            "applies on this route. Anything else (minimal, none, an unknown string) is omitted, never "
-            "invented and never clamped. The probe proves the route accepts the parameter (HTTP 200, for an "
-            "invalid level too), not that the level is graded or calibrated to a measured reasoning depth."
+            "The level chosen by Jev is written to the wire as reasoning_effort: high verbatim and max "
+            "verbatim. A request for a rung outside the real ladder is mapped by a declared override, never "
+            "dropped and never invented: minimal/low/medium → high, xhigh/ultra → max. `none` and `off` "
+            "stay unmapped and are omitted, because turning a disable into an enabled level would switch "
+            "reasoning on against the operator's choice; any unknown string is omitted too. The probe "
+            "proves the route accepts the parameter (HTTP 200, for an invalid level too), not that the "
+            "level is graded or calibrated to a measured reasoning depth."
         ),
-        overrides={"xhigh": "max"},
-        offered=("low", "medium", "high", "max"),
+        overrides={
+            "minimal": "high",
+            "low": "high",
+            "medium": "high",
+            "xhigh": "max",
+            "ultra": "max",
+        },
+        offered=("high", "max"),
     ),
 }
 
@@ -620,15 +665,17 @@ OPENCODE_GO_REASONING_POLICIES: Dict[str, ModelReasoningPolicy] = {
 #:
 #: Probed on 2026-10-20 against ``POST https://api.commandcode.ai/provider/v1/chat/completions``
 #: with ``deepseek/deepseek-v4.1-flash``: ``reasoning_effort=low``, ``=medium``, ``=high``,
-#: ``=xhigh`` and ``=max`` all returned HTTP 200. The vocabulary is the DeepSeek V4 one the core
-#: already declares (``DEEPSEEK_V4_EFFORTS``/``DEEPSEEK_V4_OVERRIDES``), so ``xhigh`` maps onto
-#: ``max`` by the same declared override rather than by a guess.
+#: ``=xhigh`` and ``=max`` all returned HTTP 200. Re-probed on 2026-12-14: the route validates the
+#: field (``off|low|medium|high|xhigh|max`` accepted, ``minimal``/``none`` → HTTP 400) and the
+#: measured ladder is low 213 / medium 310 / high 288 / max 352 reasoning tokens, so the accepted
+#: set is the real ladder ``medium``/``high``/``max`` and every other Hermes rung maps by an
+#: explicit declared override (``minimal``/``low`` → ``medium``, ``xhigh``/``ultra`` → ``max``).
 COMMANDCODE_REASONING_POLICIES: Dict[str, ModelReasoningPolicy] = {
     model_id: ModelReasoningPolicy(
         provider="commandcode",
         model_id=model_id,
         wire_parameter="reasoning_effort",
-        accepted_levels=("low", "medium", "high", "max"),
+        accepted_levels=("medium", "high", "max"),
         evidence=(
             "Probe-confirmed on 2026-10-20 against POST https://api.commandcode.ai/provider/v1/chat/"
             "completions for deepseek/deepseek-v4.1-flash: reasoning_effort=low, reasoning_effort=medium, "
@@ -640,24 +687,33 @@ COMMANDCODE_REASONING_POLICIES: Dict[str, ModelReasoningPolicy] = {
             "top-level reasoning_effort from the session reasoning_config), and the llm_request middleware "
             "payload replaces that payload afterwards. Building the routed request from the pre-middleware "
             "original_request therefore keeps extra_body.thinking intact while the plugin's top-level "
-            "reasoning_effort wins over the profile's derivation. The accepted set is the core's DeepSeek V4 "
-            "contract (DEEPSEEK_V4_EFFORTS = low, medium, high, max with DEEPSEEK_V4_OVERRIDES = {xhigh: "
-            "max}), which is the vocabulary this endpoint accepts. A 200 proves the field is accepted, not "
-            "that the level is graded or calibrated to a measured reasoning depth."
+            "reasoning_effort wins over the profile's derivation. Re-probed on 2026-12-14: the endpoint "
+            "publishes no reasoning metadata but validates the field — off|low|medium|high|xhigh|max are "
+            "accepted, while minimal/none return HTTP 400 (Invalid option: expected one of "
+            "\"off\"|\"low\"|\"medium\"|\"high\"|\"xhigh\"|\"max\") — and the measured ladder was low 213 / "
+            "medium 310 / high 288 / max 352 reasoning tokens, so medium is the cheapest real rung this "
+            "route separates. The accepted set is therefore medium/high/max; low/minimal map down to "
+            "medium and xhigh/ultra map up to max by declared overrides, so no level falls into silence."
         ),
         omitted=False,
         decision=(
             f"The level chosen by Jev is written to the wire as the top-level reasoning_effort for "
-            f"{model_id}: low/medium/high/max verbatim and xhigh mapped to max by the declared override, "
-            "the same mapping the core applies to DeepSeek V4 ids. Anything else (minimal, none, an unknown "
-            "string) is omitted, never invented and never clamped. extra_body.thinking and reasoning_config "
-            "are left exactly as the provider profile built them, so the toggle and the level coexist on the "
-            "wire instead of one replacing the other. The audit records the level as sent (effort) and keeps "
-            "effort_requested as the Jev choice; the probe shows the endpoint accepts the parameter, not that "
+            f"{model_id}: medium/high/max verbatim. A request for a rung outside that set is mapped by a "
+            "declared override, never dropped and never invented: minimal/low → medium, xhigh/ultra → max. "
+            "`none` and `off` stay unmapped and are omitted (`none` is a 400 on this route), and any unknown "
+            "string is omitted too. extra_body.thinking and reasoning_config are left exactly as the "
+            "provider profile built them, so the toggle and the level coexist on the wire instead of one "
+            "replacing the other. The audit records the level as sent (effort) and keeps effort_requested "
+            "as the Jev choice; the probe shows the endpoint validates and accepts the parameter, not that "
             "it honours a depth."
         ),
-        overrides={"xhigh": "max"},
-        offered=("low", "medium", "high", "max"),
+        overrides={
+            "minimal": "medium",
+            "low": "medium",
+            "xhigh": "max",
+            "ultra": "max",
+        },
+        offered=("medium", "high", "max"),
     )
     for model_id in ("deepseek/deepseek-v4.1-flash",)
 }
@@ -1038,11 +1094,12 @@ def offered_levels(
 
     With no map entry for the route (or none for this model), the route's built-in policy answers
     from its own offered set (``ModelReasoningPolicy.offered``), which is where the wire contract
-    lives now: ``opencode-go``, ``commandcode`` and ``openai-codex`` offer
-    ``low``/``medium``/``high``/``max`` — each model's accepted set includes all four — and
-    ``anthropic`` offers its capped family range (Haiku up to ``max``, Sonnet/Opus up to ``high``).
-    Every other built-in policy leaves the field empty and keeps the three-level default, so a
-    route with nothing declared never gains ``max`` by accident.
+    lives now: ``opencode-go`` offers ``high``/``max`` and ``commandcode`` offers
+    ``medium``/``high``/``max`` — the real ladder of each model — while ``openai-codex`` offers
+    ``low``/``medium``/``high``/``max`` and ``anthropic`` offers its capped family range (Haiku up
+    to ``max``, Sonnet/Opus up to ``high``). Every other built-in policy leaves the field empty
+    and keeps the three-level default, so a route with nothing declared never gains ``max`` by
+    accident.
 
     A declaration that shares no level with the askable vocabulary (``accepted: [minimal]``, or
     an entry that deliberately declares nothing) is unusable *for this question*: the default

@@ -245,39 +245,53 @@ def test_opencode_go_explicit_reasoning_policies():
             assert pol.provider == "opencode-go"
             assert pol.model_id == model_id
             assert pol.wire_parameter == "reasoning_effort"
-            # The core's DEEPSEEK_V4_EFFORTS / DEEPSEEK_V4_OVERRIDES, not a narrower guess.
-            assert pol.accepted_levels == ("low", "medium", "high", "max")
-            assert dict(pol.overrides) == {"xhigh": "max"}
+            # The real measured ladder of this route: the 2026-12-14 probe showed low/medium/high
+            # flat and only max stepping up, so only high/max are accepted.
+            assert pol.accepted_levels == ("high", "max")
+            assert dict(pol.overrides) == {
+                "minimal": "high",
+                "low": "high",
+                "medium": "high",
+                "xhigh": "max",
+                "ultra": "max",
+            }
+            assert pol.offered == ("high", "max")
             assert pol.omitted is False
-            # The evidence names the real probe, the core contract it mirrors, and the limit of it.
+            # The evidence names the real probe, the catalog declaration and the limit of it.
             assert "POST https://opencode.ai/zen/go/v1/chat/completions" in pol.evidence
             assert "x-opencode-session" in pol.evidence
             assert "2026-10-20" in pol.evidence
+            assert "2026-12-14" in pol.evidence
             assert "HTTP 200" in pol.evidence
             assert "reasoning_content" in pol.evidence
             assert "usage.completion_tokens_details.reasoning_tokens" in pol.evidence
             assert "thinking=high" in pol.evidence
             assert "HTTP 400" in pol.evidence
-            assert "DEEPSEEK_V4_EFFORTS" in pol.evidence
-            assert "DEEPSEEK_V4_OVERRIDES" in pol.evidence
+            assert "capabilities.reasoning.effort" in pol.evidence
+            assert "bogus-level" in pol.evidence
             assert "does not validate the value" in pol.evidence
             assert "unconfirmed" not in pol.evidence
             assert "No documented" not in pol.evidence
             assert "reasoning_effort" in pol.decision
-            assert "xhigh" in pol.decision
-            assert "HTTP 200" in pol.decision
+            assert "minimal/low/medium" in pol.decision
+            assert "xhigh/ultra" in pol.decision
+            assert "none" in pol.decision and "off" in pol.decision
 
-            # Every declared level goes out verbatim, `max` included.
-            for lvl in ("low", "medium", "high", "max"):
+            # Accepted levels go out verbatim.
+            for lvl in ("high", "max"):
                 assert resolve_effort(model_id, lvl, provider=provider_name) == lvl
                 assert is_omitted(model_id, lvl, provider=provider_name) is False
 
-    # `xhigh` asks for the top tier, exactly like the core's declared override.
-    assert resolve_effort("deepseek-v4.1-flash", "xhigh", provider="opencode-go") == "max"
-    assert is_omitted("deepseek-v4.1-flash", "xhigh", provider="opencode-go") is False
+    # Every rung outside the accepted set is mapped by an explicit override — never dropped.
+    for lvl in ("minimal", "low", "medium"):
+        assert resolve_effort("deepseek-v4.1-flash", lvl, provider="opencode-go") == "high"
+        assert is_omitted("deepseek-v4.1-flash", lvl, provider="opencode-go") is False
+    for lvl in ("xhigh", "ultra"):
+        assert resolve_effort("deepseek-v4.1-flash", lvl, provider="opencode-go") == "max"
+        assert is_omitted("deepseek-v4.1-flash", lvl, provider="opencode-go") is False
 
-    # No invented vocabulary and no clamp: anything the policy does not declare is omitted.
-    for lvl in ("minimal", "none", "bogus", "ultra", ""):
+    # `none`/`off` stay unmapped (deliberate omission), and so does any unknown string.
+    for lvl in ("none", "off", "bogus", ""):
         assert resolve_effort("deepseek-v4.1-flash", lvl, provider="opencode-go") is None
         assert is_omitted("deepseek-v4.1-flash", lvl, provider="opencode-go") is True
 
@@ -479,9 +493,16 @@ def test_commandcode_explicit_reasoning_policy():
             assert pol.provider == "commandcode"
             assert pol.model_id == "deepseek/deepseek-v4.1-flash"
             assert pol.wire_parameter == "reasoning_effort"
-            # The core's DEEPSEEK_V4_EFFORTS / DEEPSEEK_V4_OVERRIDES, not a narrower guess.
-            assert pol.accepted_levels == ("low", "medium", "high", "max")
-            assert dict(pol.overrides) == {"xhigh": "max"}
+            # The endpoint validates the field (minimal/none → HTTP 400) and the measured ladder
+            # separates medium onward, so the accepted set is medium/high/max.
+            assert pol.accepted_levels == ("medium", "high", "max")
+            assert dict(pol.overrides) == {
+                "minimal": "medium",
+                "low": "medium",
+                "xhigh": "max",
+                "ultra": "max",
+            }
+            assert pol.offered == ("medium", "high", "max")
             assert pol.omitted is False
             # Both halves of the real contract are named, together with the split of authorship.
             assert "thinking" in pol.evidence
@@ -493,26 +514,34 @@ def test_commandcode_explicit_reasoning_policy():
             assert "POST https://api.commandcode.ai/provider/v1/chat/completions" in pol.evidence
             assert "2026-10-20" in pol.evidence
             assert "HTTP 200" in pol.evidence
-            assert "DEEPSEEK_V4_EFFORTS" in pol.evidence
-            assert "DEEPSEEK_V4_OVERRIDES" in pol.evidence
+            assert "2026-12-14" in pol.evidence
+            assert "HTTP 400" in pol.evidence
+            assert "expected one of" in pol.evidence
+            assert "213" in pol.evidence and "310" in pol.evidence and "352" in pol.evidence
             assert "unconfirmed" not in pol.evidence
             assert "Deliberate omission" not in pol.evidence
             assert "not a reasoning_effort field" not in pol.decision
             assert "reasoning_effort" in pol.decision
-            assert "xhigh" in pol.decision
+            assert "minimal/low" in pol.decision
+            assert "xhigh/ultra" in pol.decision
+            assert "none" in pol.decision and "off" in pol.decision
             assert "effort_requested" in pol.decision
 
-            # Every declared level goes out verbatim, `max` included.
-            for lvl in ("low", "medium", "high", "max"):
+            # Accepted levels go out verbatim.
+            for lvl in ("medium", "high", "max"):
                 assert resolve_effort(model_id, lvl, provider=provider_name) == lvl
                 assert is_omitted(model_id, lvl, provider=provider_name) is False
 
-    # `xhigh` asks for the top tier, exactly like the core's declared override.
-    assert resolve_effort("deepseek/deepseek-v4.1-flash", "xhigh", provider="commandcode") == "max"
-    assert is_omitted("deepseek/deepseek-v4.1-flash", "xhigh", provider="commandcode") is False
+    # Every rung outside the accepted set maps by an explicit override — never dropped.
+    for lvl in ("minimal", "low"):
+        assert resolve_effort("deepseek/deepseek-v4.1-flash", lvl, provider="commandcode") == "medium"
+        assert is_omitted("deepseek/deepseek-v4.1-flash", lvl, provider="commandcode") is False
+    for lvl in ("xhigh", "ultra"):
+        assert resolve_effort("deepseek/deepseek-v4.1-flash", lvl, provider="commandcode") == "max"
+        assert is_omitted("deepseek/deepseek-v4.1-flash", lvl, provider="commandcode") is False
 
-    # No invented vocabulary and no clamp: anything the policy does not declare is omitted.
-    for lvl in ("minimal", "none", "bogus", "ultra", ""):
+    # `none`/`off` stay unmapped (deliberate omission), and so does any unknown string.
+    for lvl in ("none", "off", "bogus", ""):
         assert resolve_effort("deepseek/deepseek-v4.1-flash", lvl, provider="commandcode") is None
         assert is_omitted("deepseek/deepseek-v4.1-flash", lvl, provider="commandcode") is True
 

@@ -361,7 +361,18 @@ GO_CONFIG = {
     "routable_providers": ["opencode-go"],
     "console_jev_fallback_model": "",
     "effort_maps": {
-        "opencode-go": {"deepseek-v4.1-flash": {"accepted": ["low", "medium", "high", "max"]}}
+        "opencode-go": {
+            "deepseek-v4.1-flash": {
+                "accepted": ["high", "max"],
+                "overrides": {
+                    "minimal": "high",
+                    "low": "high",
+                    "medium": "high",
+                    "xhigh": "max",
+                    "ultra": "max",
+                },
+            }
+        }
     },
 }
 
@@ -398,7 +409,7 @@ def test_max_is_offered_and_applied_where_the_map_accepts_it(tmp_path, monkeypat
     result = route(router, provider="opencode-go", turn_id="turn-max")
 
     criteria = transport.last_payload["questions"][EFFORT_QUESTION_ID]["criteria"]
-    assert set(criteria) == {"low", "medium", "high", "max"}
+    assert set(criteria) == {"high", "max"}
     assert result["request"]["reasoning_effort"] == "max"
     record = router.tail(settings, limit=1)[0]
     assert (record["effort_requested"], record["effort"]) == ("max", "max")
@@ -420,7 +431,7 @@ def test_dropping_the_effort_map_keeps_the_max_option_and_the_wire_value(tmp_pat
     result = route(router, provider="opencode-go", turn_id="turn-no-map")
 
     criteria = transport.last_payload["questions"][EFFORT_QUESTION_ID]["criteria"]
-    assert set(criteria) == {"low", "medium", "high", "max"}
+    assert set(criteria) == {"high", "max"}
     assert result is not None
     assert result["request"]["reasoning_effort"] == "max"
     record = router.tail(settings, limit=1)[0]
@@ -528,8 +539,11 @@ def test_the_openai_compatible_schema_names_the_offered_levels(monkeypatch):
     assert reason is None
     assert decision is not None
     system_prompt = transport.last_payload["messages"][0]["content"]
-    assert "<low|medium|high|max>" in system_prompt
-    assert "low, medium, high, or max" in system_prompt
+    assert "<high|max>" in system_prompt
+    assert "high, or max" in system_prompt
+    # The route-scoped floor/cost notes ride with the offered set.
+    assert "lowest offered level is this route's floor" in system_prompt
+    assert "most expensive level on this route" in system_prompt
 
 
 def test_the_default_effort_refuses_max():
@@ -537,8 +551,9 @@ def test_the_default_effort_refuses_max():
 
     ``max`` is a vocabulary level, so validating the knob against ``EFFORT_LEVELS`` would let a
     hand-written config turn the decider's failure into the priciest turn — and the manifest's
-    ``choices`` never protected a config edited outside the plugin's own write path.
+    ``choices`` never protected a config edited outside the plugin's own write path. The pin
+    for an undefined effort is ``high`` (owner decision, 2026-12-14).
     """
     settings = settings_for({"default_effort": "max"})
 
-    assert settings.default_effort == "medium"
+    assert settings.default_effort == "high"

@@ -223,20 +223,22 @@ def test_low_confidence_degrades(monkeypatch):
     decision, _ = client.decide(MESSAGES, settings.effective())
 
     assert decision.model == "deepseek-v4.1-flash"
-    assert decision.effort == "medium"
+    assert decision.effort == "high"
     assert decision.fallback_reasons.count(REASON_LOW_CONFIDENCE) == 2
 
 
 def test_a_confident_model_with_an_unconfident_effort_only_degrades_the_effort(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
-    client, settings = make(StubTransport([StubResponse(decision_payload("2", 0.95, "high", 0.10))]))
+    client, settings = make(
+        StubTransport([StubResponse(decision_payload("2", 0.95, "high", 0.10))])
+    )
 
     decision, _ = client.decide(MESSAGES, settings.effective())
 
     assert decision.model == "kimi-k3"
-    # Degraded to the configured default ("medium"), then translated for the model family:
+    # Degraded to the configured default ("high", the pinned fallback):
     # Kimi K3's documented middle is `high`, so that is what goes on the wire.
-    assert decision.effort_requested == "medium"
+    assert decision.effort_requested == "high"
     assert decision.effort == "high"
     assert decision.fallback_reasons == (REASON_LOW_CONFIDENCE,)
 
@@ -267,15 +269,16 @@ def test_custom_endpoint_is_honoured(monkeypatch):
     assert transport.calls[0]["url"] == "https://example.invalid/decisions"
 
 
-def test_an_absent_effort_answer_is_omitted(monkeypatch):
+def test_an_absent_effort_answer_pins_the_configured_default(monkeypatch):
+    """An undefined effort is pinned to the fallback (``high``), never left to the transport."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     transport = StubTransport([StubResponse(decision_payload("1", 0.9, include_effort=False))])
     client, settings = make(transport)
 
     decision, _ = client.decide(MESSAGES, settings.effective())
 
-    assert decision.effort is None
-    assert decision.effort_requested is None
+    assert decision.effort_requested == "high"
+    assert decision.effort == "high"
 
 
 def test_an_off_grid_default_model_is_emitted_verbatim(monkeypatch):

@@ -156,9 +156,9 @@ def test_the_question_follows_each_routes_own_offered_declaration():
     assert offered_levels("openai-codex", "gpt-6-luna") == ("low", "medium", "high", "max")
     assert offered_levels("openai-codex", "gpt-6-luna-900k") == ("low", "medium", "high", "max")
     assert offered_levels("openai-codex", "gpt-6.1-sol") == ("low", "medium", "high", "max")
-    assert offered_levels("opencode-go", "deepseek-v4.1-flash") == ("low", "medium", "high", "max")
+    # opencode-go and commandcode offer only their model's real measured ladder.
+    assert offered_levels("opencode-go", "deepseek-v4.1-flash") == ("high", "max")
     assert offered_levels("commandcode", "deepseek/deepseek-v4.1-flash") == (
-        "low",
         "medium",
         "high",
         "max",

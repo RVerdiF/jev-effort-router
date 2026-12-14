@@ -37,7 +37,12 @@ from .config import (
     redact,
     route_allowlist,
 )
-from .effort import declared_bounds, offered_levels_for_grid, resolve_effort
+from .effort import (
+    declared_bounds,
+    declared_override_target,
+    offered_levels_for_grid,
+    resolve_effort,
+)
 from .grid import Entry, criteria, resolve
 from .state import (
     EFFORT_QUESTION_ID,
@@ -201,10 +206,20 @@ def _offered_wire_effort(
     A model with declared **bounds** is exempt: its contract can take any level by clamping, and
     dropping the answer would fall back to the transport's own default — the exact level the
     declared ceiling exists to bound. The level is handed to ``resolve_effort``, which clamps it.
+
+    A level the declaration maps by an **override** is exempt too: the route's contract says
+    where that rung lands (`minimal/low/medium → high` on ``opencode-go``, `low → medium` on
+    ``commandcode``), so the level is passed to ``resolve_effort`` — which applies the same
+    declared override — instead of being dropped and handing the turn to the transport's
+    default. A level neither accepted nor mapped by an override still drops.
     """
     if applied is None or applied in levels:
         return applied
     if declared_bounds(provider, model, effort_maps) is not None:
+        return applied
+    if declared_override_target(
+        model, applied, provider=provider, effort_maps=effort_maps
+    ) is not None:
         return applied
     return None
 
@@ -520,8 +535,9 @@ class JevDecider(BaseDecider):
             else:
                 requested = candidate
 
-        if requested is None and answered:
-            # A weak or unknown answer still routes: fall back to the configured default.
+        if requested is None:
+            # A weak, unknown or absent answer still routes: pin the configured default, which
+            # defaults to ``high`` — an undefined effort never leaves the field to the transport.
             requested = effective.default_effort
 
         # ``requested`` keeps what was asked for (Jev's answer, or the configured default). A level
@@ -645,7 +661,7 @@ class OpenAICompatibleDecider(BaseDecider):
             effort_rule = f"- The effort MUST be {levels[0]}."
         else:
             effort_rule = f"- The effort MUST be {', '.join(levels[:-1])}, or {levels[-1]}."
-        effort_scope = rubric_instructions()
+        effort_scope = rubric_instructions(levels)
 
         if single_model:
             grid_lines: List[str] = []
@@ -1180,6 +1196,7 @@ class JevConsoleDecider(BaseDecider):
             context_turns=self._settings.context_turns,
             platform=platform,
             provider=provider,
+            **_effort_question_kwargs(_offered_levels(effective, provider, self._settings)),
         )
         headers = _secondary_headers(key)
 
@@ -1419,6 +1436,11 @@ class JevConsoleDecider(BaseDecider):
             if effort_confidence < effective.confidence_threshold:
                 return None, REASON_LOW_CONFIDENCE
             requested = candidate
+
+        if requested is None:
+            # An unanswered effort question is the undefined case: pin the configured default
+            # (``high``), never leave the wire to the transport's own default.
+            requested = effective.default_effort
 
         # ``requested`` is what Jev asked for; the decision carries it beside the applied level so
         # the audit can tell an omitted turn from an applied one. A level this route never offered

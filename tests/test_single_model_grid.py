@@ -287,7 +287,9 @@ def test_openai_compatible_one_model_grid_never_invents_a_model_answer(monkeypat
     assert reason is None
     assert decision is not None
     assert decision.model == "deepseek-v4.1-flash"
-    assert decision.effort == "medium"
+    # `medium` is not on the Go route's real ladder; the built-in policy maps it to `high`.
+    assert decision.effort_requested == "medium"
+    assert decision.effort == "high"
 
 
 # -- legacy OpenRouter wire ----------------------------------------------------------

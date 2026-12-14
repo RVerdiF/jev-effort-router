@@ -68,6 +68,10 @@ def _status_text(router, settings: Settings, recent: int = 5, provider: Optional
             f"ttl {breaker['ttl_s']:.0f}s{opened})"
         )
     lines.extend(["", _grid_text(settings, provider=target_provider)])
+    contracts = payload.get("effort_contracts")
+    if contracts:
+        lines.append("")
+        lines.extend(_effort_contracts_text(contracts))
     if payload.get("grid_unavailable"):
         lines.append(
             "  ⚠ not in the provider's catalog (a decision naming one of these is refused): "
@@ -110,6 +114,28 @@ def _status_text(router, settings: Settings, recent: int = 5, provider: Optional
                     )
                 )
     return "\n".join(lines)
+
+
+def _effort_contracts_text(contracts: dict) -> list:
+    """One line per declared model: what the question offers, accepts and maps.
+
+    The shape ``effort <provider>/<model>: offered=[…] accepted=[…] overrides={…}`` is the
+    check the rollout greps for, so keep the two-space indent and the exact field order.
+    """
+    lines = ["Effort contracts (settings.effort_maps):"]
+    for provider, models in contracts.items():
+        for model_id, contract in models.items():
+            overrides = ", ".join(
+                f"{source}: {target}"
+                for source, target in (contract.get("overrides") or {}).items()
+            )
+            lines.append(
+                f"  effort {provider}/{model_id}: "
+                f"offered=[{', '.join(contract.get('offered') or [])}] "
+                f"accepted=[{', '.join(contract.get('accepted') or [])}] "
+                f"overrides={{{overrides}}}"
+            )
+    return lines
 
 
 def _coverage_text(coverage: dict) -> list:

@@ -102,7 +102,9 @@ def decision_payload(
     }
     if include_effort:
         if effort_probabilities is None:
-            effort_keys = ["low", "medium", "high"]
+            # Keep the historical three-key spread for low/medium/high (pinned by the legacy
+            # fixture); `max` spreads over the reduced ladder the routes that accept it offer.
+            effort_keys = ["high", "max"] if effort_choice == "max" else ["low", "medium", "high"]
             if effort_choice in effort_keys:
                 others = [k for k in effort_keys if k != effort_choice]
                 share = ((1.0 - effort_confidence) / len(others)) if others else 0.0
