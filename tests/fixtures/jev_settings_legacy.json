@@ -32,14 +32,25 @@
   "effort_maps": {
     "opencode-go": {
       "deepseek-v4.1-flash": {
-        "accepted": ["low", "medium", "high", "max"],
-        "overrides": {"xhigh": "max"}
+        "accepted": ["high", "max"],
+        "overrides": {
+          "minimal": "high",
+          "low": "high",
+          "medium": "high",
+          "xhigh": "max",
+          "ultra": "max"
+        }
       }
     },
     "commandcode": {
       "deepseek/deepseek-v4.1-flash": {
-        "accepted": ["low", "medium", "high", "max"],
-        "overrides": {"xhigh": "max"}
+        "accepted": ["medium", "high", "max"],
+        "overrides": {
+          "minimal": "medium",
+          "low": "medium",
+          "xhigh": "max",
+          "ultra": "max"
+        }
       }
     },
     "openai-codex": {

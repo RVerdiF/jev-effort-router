@@ -12,7 +12,7 @@ handler below takes ``args`` first.
 from __future__ import annotations
 
 import json
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from .client import JevClient
 from .config import Settings, api_key
@@ -169,6 +169,32 @@ def _grid_coverage(router, settings: Settings, sample: int = GRID_COVERAGE_SAMPL
     return report
 
 
+def _effort_contracts(settings: Settings) -> Dict[str, Any]:
+    """The declared effort contract per provider/model in ``settings.effort_maps``.
+
+    For each declared model: the accepted levels, the declared overrides and the levels the
+    effort question actually offers (``effort.offered_levels``). ``status`` shows this block so
+    an operator can prove what a home's config resolves to with one command.
+    """
+    from .effort import offered_levels, parse_effort_spec
+
+    contracts: Dict[str, Any] = {}
+    for provider, provider_map in (settings.effort_maps or {}).items():
+        if not isinstance(provider_map, Mapping):
+            continue
+        models: Dict[str, Any] = {}
+        for model_id, spec in provider_map.items():
+            contract = parse_effort_spec(spec)
+            models[model_id] = {
+                "accepted": list(contract.accepted),
+                "overrides": dict(contract.overrides),
+                "offered": list(offered_levels(provider, model_id, settings.effort_maps)),
+            }
+        if models:
+            contracts[provider] = models
+    return contracts
+
+
 def _status(router, settings: Settings, recent: int = 5, provider: Optional[str] = None) -> str:
     records = router.tail(settings, limit=max(1, min(int(recent or 5), 50)))
     key_env = settings.api_key_env_for(settings.decider)
@@ -206,6 +232,9 @@ def _status(router, settings: Settings, recent: int = 5, provider: Optional[str]
             p: [{"model": entry.model_id, "profile": entry.description} for entry in g]
             for p, g in settings.grids.items()
         }
+    contracts = _effort_contracts(settings)
+    if contracts:
+        payload["effort_contracts"] = contracts
     coverage = _grid_coverage(router, settings, provider=target_provider)
     if coverage:
         payload["grid_coverage"] = coverage

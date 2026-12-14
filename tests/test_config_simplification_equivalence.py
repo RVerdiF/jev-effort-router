@@ -147,7 +147,7 @@ def test_the_configured_default_effort_is_the_same(provider, legacy, minimal):
     assert (
         legacy.effective(provider).default_effort
         == minimal.effective(provider).default_effort
-        == "medium"
+        == "high"
     )
 
 

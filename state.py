@@ -334,9 +334,30 @@ def rubric_criteria(levels: Optional[Sequence[str]] = None) -> Dict[str, str]:
     return {level: chosen[level] for level in levels if level in chosen}
 
 
-def rubric_instructions() -> str:
-    """The effort question's instructions: the built-in rule."""
-    return EFFORT_INSTRUCTIONS
+def rubric_instructions(levels: Optional[Sequence[str]] = None) -> str:
+    """The effort question's instructions: the built-in rule, narrowed to the offered levels.
+
+    With ``levels`` the prompt also states where the route's floor sits when the lowest askable
+    level is not ``low`` (so the model does not treat the floor as a "high" rung and jump past
+    it), and warns that ``max`` is the priciest rung when it is on the menu. Without ``levels``
+    the text is byte-identical to the historical instruction.
+    """
+    base = EFFORT_INSTRUCTIONS
+    offered = tuple(levels) if levels else ()
+    if not offered:
+        return base
+    parts = [base]
+    if offered[0] != "low":
+        parts.append(
+            "The lowest offered level is this route's floor — use it for any work that would "
+            "otherwise take a lower level."
+        )
+    if "max" in offered:
+        parts.append(
+            "`max` is the most expensive level on this route; choose it only when its criteria "
+            "clearly apply."
+        )
+    return " ".join(parts)
 
 
 def build_questions(
@@ -366,7 +387,7 @@ def build_questions(
         }
     questions[EFFORT_QUESTION_ID] = {
         "type": "choice",
-        "instructions": rubric_instructions(),
+        "instructions": rubric_instructions(offered),
         "criteria": rubric_criteria(offered),
     }
     return questions

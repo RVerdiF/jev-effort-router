@@ -247,7 +247,10 @@ DEFAULT_ENDPOINT = "https://openrouter.ai/api/alpha/decisions"
 DEFAULT_TIMEOUT_S = 2.0
 DEFAULT_CONFIDENCE_THRESHOLD = 0.5
 DEFAULT_MODEL = "deepseek-v4.1-flash"
-DEFAULT_EFFORT = "medium"
+#: Owner decision (2026-12-14): when the effort is undefined — an unusable answer, a degraded
+#: turn, or no effort question answered at all — pin ``high``. ``max`` stays out of the askable
+#: fallback levels (``DEFAULT_OFFERED_LEVELS``) so a degraded turn is never the expensive rung.
+DEFAULT_EFFORT = "high"
 DEFAULT_CONTEXT_TURNS = 4
 
 

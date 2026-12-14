@@ -1,5 +1,5 @@
 name: jev-effort-router
-version: 0.8.1
+version: 0.9.0
 manifest_version: 2
 api_version: 1
 description: Route user turns to the best model and reasoning effort via pluggable deciders (TypeSafe Jev or OpenAI-compatible).
@@ -48,10 +48,10 @@ config_schema:
     description: Model used when the decision is below the confidence threshold.
   default_effort:
     type: str
-    default: medium
+    default: high
     choices: [low, medium, high]
     label: Fallback effort
-    description: 'Effort applied when the decider answer is unusable. Deliberately excludes max — a degraded turn must not be the expensive one.'
+    description: 'Effort pinned when the effort is undefined (unusable or absent answer, degraded turn). Defaults to high. Deliberately excludes max — a degraded turn must not be the expensive one.'
   context_turns:
     type: int
     default: 4

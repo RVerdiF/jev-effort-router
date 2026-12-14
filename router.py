@@ -51,6 +51,7 @@ from .config import (
 from .effort import (
     bounds_adjustment,
     declared_bounds,
+    declared_override_target,
     offered_levels_for_grid,
     resolve_effort,
 )
@@ -460,7 +461,9 @@ class Router:
                 # host instead of to a level nobody asked for. A bounded grid offers the union, so
                 # a memoised level stays offered; and a model with declared bounds is exempt even
                 # when it does not, because its contract takes the level by clamping — omitting it
-                # there would hand the turn to the transport's default, above the ceiling.
+                # there would hand the turn to the transport's default, above the ceiling. A
+                # level the declaration maps by an override is exempt too: it lands on an accepted
+                # target through ``resolve_effort`` instead of being dropped to the transport default.
                 if (
                     applied_effort is not None
                     and applied_effort
@@ -468,6 +471,13 @@ class Router:
                         effective.grid, provider, settings.effort_maps
                     )
                     and declared_bounds(provider, memo.model, settings.effort_maps) is None
+                    and declared_override_target(
+                        memo.model,
+                        applied_effort,
+                        provider=provider,
+                        effort_maps=settings.effort_maps,
+                    )
+                    is None
                 ):
                     logger.info(
                         "jev-effort-router: memo effort %r is not offered by %r anymore; omitting it",

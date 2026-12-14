@@ -122,7 +122,7 @@ def test_request_is_built_from_the_pre_middleware_payload(tmp_path):
     assert result["request"]["messages"] == original["messages"]
 
 
-def test_effort_is_omitted_when_the_decision_carries_none(tmp_path):
+def test_an_absent_effort_pins_the_configured_default(tmp_path):
     transport = StubTransport(
         [StubResponse(decision_payload("1", 0.9, "medium", 0.9, include_effort=False))]
     )
@@ -132,8 +132,9 @@ def test_effort_is_omitted_when_the_decision_carries_none(tmp_path):
     result = route(router, request, )
 
     assert result["request"]["model"] == "deepseek-v4.1-flash"
-    # The model changed, so a stale effort from the old model must not survive.
-    assert "reasoning_effort" not in result["request"]
+    # The model changed, so a stale effort from the old model must not survive; an undefined
+    # effort is pinned to the fallback (high), never left to the transport's own default.
+    assert result["request"]["reasoning_effort"] == "high"
 
 
 # -- one decision per turn ---------------------------------------------------------
@@ -955,9 +956,9 @@ def test_jev_console_decider_generation_route_go_uses_the_single_model_catalog(t
     # records the model as fixed by the grid rather than as a choice key.
     questions = transport.calls[0]["json"]["questions"]
     assert "model_route" not in questions
-    # The route's own policy declares the effort range, so `max` is offered without the operator
-    # having to repeat it in `effort_maps` (the simplification this release ships).
-    assert set(questions["reasoning_effort"]["criteria"]) == {"low", "medium", "high", "max"}
+    # The route's own policy declares the effort range, so the question offers only the real
+    # ladder (`high`/`max`), without the operator repeating it in `effort_maps`.
+    assert set(questions["reasoning_effort"]["criteria"]) == {"high", "max"}
     # The probe-confirmed top-level reasoning_effort carries the decided level on the Go wire.
     assert result["request"]["reasoning_effort"] == "high"
     record = router.tail(settings, limit=1)[0]
@@ -988,7 +989,7 @@ def test_jev_console_decider_generation_route_go_uses_the_single_model_catalog(t
     assert transport.call_count == 1
 
 
-@pytest.mark.parametrize("level", ["low", "medium", "high"])
+@pytest.mark.parametrize("level", ["high", "max"])
 def test_opencode_go_route_lands_every_decidable_level_on_the_wire(tmp_path, monkeypatch, level):
     """Each level Jev can decide goes out verbatim as reasoning_effort, and is audited as sent."""
     monkeypatch.setenv("OPENCODE_CONSOLE_API_KEY", "***")
@@ -1247,7 +1248,7 @@ def test_commandcode_lands_the_jev_level_beside_the_profile_thinking_toggle(
     assert transport.call_count == 1
 
 
-@pytest.mark.parametrize("level", ["low", "medium", "high"])
+@pytest.mark.parametrize("level", ["medium", "high", "max"])
 def test_commandcode_route_lands_every_decidable_level_on_the_wire(tmp_path, monkeypatch, level):
     """Each level Jev can decide goes out verbatim as reasoning_effort, and is audited as sent."""
     monkeypatch.setenv("OPENCODE_CONSOLE_API_KEY", "***")

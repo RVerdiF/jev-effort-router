@@ -4,6 +4,50 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-14
+
+### Changed
+
+- **`opencode-go` and `commandcode` now declare their models' real measured ladders, with explicit
+  overrides for every other rung.** The built-in policies in `effort.py` replace the generic
+  DeepSeek-V4 four-level assumption with the 2026-12-14 probes:
+
+  | provider / model | `accepted` | `overrides` |
+  |---|---|---|
+  | `opencode-go` / `deepseek-v4.1-flash` | `high`, `max` | `minimal`/`low`/`medium` → `high`; `xhigh`/`ultra` → `max` |
+  | `commandcode` / `deepseek/deepseek-v4.1-flash` | `medium`, `high`, `max` | `minimal`/`low` → `medium`; `xhigh`/`ultra` → `max` |
+
+  `none`/`off` stay unmapped and omitted (a disable is not turned on); any unknown string is still
+  omitted. `opencode-go` declares `capabilities.reasoning.effort = [low, high, max]` on
+  `GET /models` while the measured reasoning-token ladder was flat until `max` (low 236 / medium 235
+  / high 230 / max 267) and the route validates nothing (`bogus-level` → HTTP 200); `commandcode`
+  publishes no metadata but validates `off|low|medium|high|xhigh|max` (`minimal`/`none` → HTTP 400)
+  and measured low 213 / medium 310 / high 288 / max 352. The effort question now offers only the
+  accepted set (`high`/`max` or `medium`/`high`/`max`), and `state.rubric_instructions(levels)` adds
+  the route-floor note when the lowest offered level is not `low` and the `max`-cost note.
+- **Declared overrides now apply on every path, not only in `resolve_effort` callers.**
+  `effort.declared_override_target(model_id, requested, provider=, effort_maps=)` answers whether a
+  route declaration maps an unoffered rung onto an accepted one; `decider._offered_wire_effort` and
+  the memo replay guard in `router.py` treat such a rung as exempt from the drop, so a Jev answer,
+  degraded default or replayed memo of `low`/`medium` lands on `high` (or `medium` on commandcode)
+  instead of leaving the wire to the transport's default. A map with no matching override keeps the
+  documented omission. Memo replay and `session_selection` reconciliation (`router._selection_effort`)
+  resolve through `resolve_effort`, so a legacy session-row level can no longer reintroduce a level
+  outside `accepted`.
+- **An undefined effort pins `high`.** `DEFAULT_EFFORT` (and `plugin.yaml`'s `default_effort`) is now
+  `high` (never `max`), and all three decider interpretations replace an absent/unusable effort answer
+  with `default_effort` instead of omitting the field. Degraded turns therefore run `high` on both
+  `opencode-go` and `commandcode` (explicitly configured `default_effort: medium` still maps per the
+  route declaration).
+- **`status` reports the effort contract per declared provider.** `tools._status` adds
+  `effort_contracts` (`accepted`, `overrides`, `offered` per provider/model from `settings.effort_maps`)
+  and `commands._status_text` prints one line per model:
+  `  effort <provider>/<model>: offered=[…] accepted=[…] overrides={…}`.
+- **Docs and tests.** `README.md`, `docs/routing-grid.md`, the policy evidence strings and
+  `tests/fixtures/jev_settings_legacy.json` reflect the new ladders; new
+  `tests/test_effort_maps_ladder.py` pins the table, deciders, memo replay, session reconciliation
+  and status surface. `EFFORT_LEVELS`, `anthropic` and `openai-codex` are untouched.
+
 ## [0.8.1] - 2026-11-22
 
 ### Added
