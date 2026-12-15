@@ -7,13 +7,31 @@ defaults (``core/hermes_cli/plugins.py``), so the manifest only documents and fe
 effective default of every setting is the constant this module falls back to in
 :func:`load_settings`, and :func:`load_settings` only adds coercion, validation and the "value is
 missing or nonsense" backstops.
+
+Two layers, one edit point
+--------------------------
+Settings resolve per key, most specific first:
+
+1. the active home's own block — ``plugins.entries.jev-effort-router.settings`` in its
+   ``config.yaml``, which is what ``ctx.get_config`` returns (an **optional per-home override**);
+2. the **global** block — the same subtree of the **root** Hermes home's ``config.yaml``, read
+   through the published plugin API ``hermes_cli.config_effective.load_root_config`` so every
+   profile sees the same file whatever its ``HERMES_HOME``. The Desktop plugins form writes to the
+   active home's ``config.yaml``, so a setting edited while in the root home *is* the global block;
+3. the built-in constant (:data:`DEFAULT_*`) when neither layer sets the key.
+
+With no global block (or outside a Hermes process, where the root config is not readable) the
+global layer is empty and :func:`load_settings` behaves exactly as it did before the layer existed.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 from dataclasses import dataclass, field, fields
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
@@ -633,6 +651,22 @@ def _make_hashable(val: Any) -> Any:
 
 
 @dataclass(frozen=True)
+class SettingsSource:
+    """Where the effective settings were read from, for the ``status`` surface.
+
+    ``global_path`` is the root home's ``config.yaml`` and is empty when the process could not
+    consult it (the plugin running outside Hermes, or a managed worker whose only config is its
+    frozen snapshot). ``global_sha256`` fingerprints the global settings block itself, so two homes
+    can prove they read the same block. ``overrides`` names the keys the active home set in its own
+    block — those win over the global value.
+    """
+
+    global_path: str = ""
+    global_sha256: str = ""
+    overrides: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Settings:
     """Immutable snapshot of the plugin's effective settings."""
 
@@ -679,6 +713,8 @@ class Settings:
     session_selection: SessionSelectionSettings = field(
         default_factory=SessionSelectionSettings
     )
+    #: Where this snapshot came from (global layer path/digest, per-home override keys).
+    source: SettingsSource = field(default_factory=SettingsSource)
 
     def __hash__(self) -> int:
         """Hash the snapshot, treating read-only mappings as frozensets.
@@ -982,9 +1018,138 @@ def parse_effort_maps(raw: Any) -> Mapping[str, Any]:
     return MappingProxyType(result)
 
 
-def load_settings(get_config: Optional[Callable[..., Any]] = None) -> Settings:
-    """Build a :class:`Settings` from ``ctx.get_config`` (or from no config at all)."""
-    read = get_config if callable(get_config) else (lambda _key, default=None: default)
+#: The registry id the UI writes settings under (``plugins.entries.<id>.settings``) in the active
+#: home's config. The global block is the same subtree of the root home's config.
+SETTINGS_ENTRY_ID = "jev-effort-router"
+
+#: Returned by the profile reader when the active home did not set a key, so the global layer can
+#: answer: ``None`` is a declared null and must not be confused with "absent".
+_ABSENT = object()
+
+
+def _plugin_settings_from(config: Any) -> Mapping[str, Any]:
+    """``plugins.entries.<id>.settings`` of a config mapping, or ``{}`` when absent/malformed."""
+    node: Any = config
+    for key in ("plugins", "entries", SETTINGS_ENTRY_ID, "settings"):
+        if not isinstance(node, Mapping):
+            return {}
+        node = node.get(key)
+    return node if isinstance(node, Mapping) else {}
+
+
+def _read_global_layer() -> Tuple[Mapping[str, Any], str]:
+    """``(settings, path)`` of the root home's block; ``({}, "")`` outside a Hermes process.
+
+    The root comes from ``hermes_cli.config_effective.load_root_config`` — the published plugin
+    API for settings that describe the machine rather than a profile: it resolves the root from
+    ``HERMES_HOME``, not from the caller's profile scope, so a process launched with
+    ``-p <name>`` reads the same file as the gateway in the root home. A root the process cannot
+    read (a managed worker only has its frozen snapshot) answers ``({}, path)`` and the plugin
+    then resolves from the active home alone.
+    """
+    try:
+        from hermes_cli.config_effective import load_root_config
+        from hermes_constants import get_default_hermes_root
+    except Exception:  # noqa: BLE001 - outside Hermes the global layer does not exist
+        return {}, ""
+    path = Path(get_default_hermes_root()) / "config.yaml"
+    try:
+        root = load_root_config()
+    except Exception as exc:  # noqa: BLE001 - a config read never breaks a turn
+        logger.debug(
+            "jev-effort-router: root config not readable (%s); using the active home only",
+            type(exc).__name__,
+        )
+        return {}, str(path)
+    return _plugin_settings_from(root), str(path)
+
+
+def load_global_settings() -> Mapping[str, Any]:
+    """The one settings block shared by every home: the root home's ``config.yaml``.
+
+    ``{}`` when there is none, when the process cannot read the root config, or outside Hermes:
+    every caller then falls through to the active home's own block and the built-in defaults.
+    """
+    return _read_global_layer()[0]
+
+
+def _layer_digest(settings: Mapping[str, Any]) -> str:
+    """Stable fingerprint of a settings block: the JSON of its content, never its formatting."""
+    if not settings:
+        return ""
+    try:
+        canonical = json.dumps(settings, sort_keys=True, separators=(",", ":"), default=str)
+    except (TypeError, ValueError):
+        return ""
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _file_signature(path: Path) -> Tuple[int, int]:
+    """``(mtime_ns, size)`` of a config file; ``(0, 0)`` when it does not exist."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return (0, 0)
+    return (info.st_mtime_ns, info.st_size)
+
+
+def settings_signature() -> Tuple[Any, ...]:
+    """Cheap change token for every config file the effective settings come from.
+
+    The active home's ``config.yaml`` (the per-home override) and the root home's (the global
+    block). ``()`` outside Hermes, which makes the cache static exactly as it always was.
+    """
+    try:
+        from hermes_cli.config import get_config_path
+        from hermes_constants import get_default_hermes_root
+    except Exception:  # noqa: BLE001 - no Hermes, nothing to watch
+        return ()
+    try:
+        active = get_config_path()
+        root = Path(get_default_hermes_root()) / "config.yaml"
+    except Exception:  # noqa: BLE001 - a resolution failure leaves the cache static
+        return ()
+    return (_file_signature(active), _file_signature(root))
+
+
+def _merged_reader(read_profile: Callable[..., Any], global_settings: Mapping[str, Any]):
+    """``read(key, default)`` → active home's value, else the global block, else ``default``.
+
+    Returns the reader plus the keys the active home set itself (the per-home overrides), in
+    read order.
+    """
+    overrides: list = []
+
+    def read(key: str, default: Any = None) -> Any:
+        value = read_profile(key, _ABSENT)
+        if value is not _ABSENT:
+            if key not in overrides:
+                overrides.append(key)
+            return value
+        if key in global_settings:
+            return global_settings[key]
+        return default
+
+    return read, overrides
+
+
+def load_settings(
+    get_config: Optional[Callable[..., Any]] = None,
+    *,
+    global_settings: Optional[Mapping[str, Any]] = None,
+) -> Settings:
+    """Build a :class:`Settings` from ``ctx.get_config`` plus the global layer.
+
+    ``global_settings`` overrides the root-config read (a mapping, e.g. ``{}`` for "no global
+    layer"); ``None`` reads the root home's block through :func:`load_global_settings`.
+    """
+    read_profile = get_config if callable(get_config) else (lambda _key, default=None: default)
+    global_path = ""
+    if global_settings is None:
+        global_map, global_path = _read_global_layer()
+    else:
+        global_map = global_settings if isinstance(global_settings, Mapping) else {}
+    read, overrides = _merged_reader(read_profile, global_map)
 
     raw_grid = read("grid", None)
     grid = parse_grid(raw_grid) if raw_grid else tuple(DEFAULT_GRID)
@@ -1063,6 +1228,11 @@ def load_settings(get_config: Optional[Callable[..., Any]] = None) -> Settings:
         grids=parse_grids(read("grids", None)),
         effort_maps=parse_effort_maps(read("effort_maps", None)),
         session_selection=parse_session_selection(read("session_selection", None)),
+        source=SettingsSource(
+            global_path=global_path,
+            global_sha256=_layer_digest(global_map),
+            overrides=tuple(overrides),
+        ),
     )
     # Sanitized on purpose: the message names the setting at fault and never its value, and it is
     # emitted once per settings load — even when the active decider is not jev_console, because a
@@ -1076,6 +1246,54 @@ def load_settings(get_config: Optional[Callable[..., Any]] = None) -> Settings:
             fallback.reason,
         )
     return settings
+
+
+class SettingsLoader:
+    """The callable ``register()`` hands to the router and the tools: one cached snapshot.
+
+    The snapshot is re-read only when a source config file changes (:func:`settings_signature`
+    stats the active home's ``config.yaml`` and the root home's), so an edit made in the Desktop
+    plugins form — or any write to the global block — reaches a live process on its next turn,
+    without a plugin reload. A reload that fails keeps the previous snapshot: the router must not
+    go dark because a file was being replaced. Outside Hermes the signature is ``()`` and the
+    cache is static, exactly as before the global layer existed.
+    """
+
+    def __init__(
+        self,
+        get_config: Optional[Callable[..., Any]] = None,
+        *,
+        signature: Callable[[], Tuple[Any, ...]] = settings_signature,
+        loader: Callable[..., Settings] = load_settings,
+    ) -> None:
+        self._get_config = get_config
+        self._signature = signature
+        self._loader = loader
+        self._settings: Optional[Settings] = None
+        self._token: Any = None
+
+    def __call__(self) -> Settings:
+        token = self._signature()
+        if self._settings is not None and token == self._token:
+            return self._settings
+        try:
+            settings = self._loader(self._get_config)
+        except Exception:  # noqa: BLE001 - fail open onto the previous snapshot
+            if self._settings is None:
+                raise
+            logger.warning(
+                "jev-effort-router: settings reload failed — keeping the previous snapshot",
+                exc_info=True,
+            )
+            self._token = token
+            return self._settings
+        self._token = token
+        self._settings = settings
+        return settings
+
+    def invalidate(self) -> None:
+        """Drop the cached snapshot so the next call reloads it."""
+        self._token = None
 
 
 def api_key(env_name: Optional[str] = None) -> str:

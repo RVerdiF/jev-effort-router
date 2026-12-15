@@ -26,7 +26,7 @@ import os
 from typing import Any, Optional
 
 from .commands import register_commands
-from .config import api_key, load_settings
+from .config import SettingsLoader, api_key
 from .router import Router
 from .tools import build_tool_registrations
 
@@ -53,14 +53,9 @@ def register(ctx: Any) -> None:
     Registration is deliberately cheap and side-effect free: it builds the settings reader, the
     router, and the registrations, and touches nothing else.
     """
-    settings_cache: dict = {"settings": None}
-
-    def get_settings():
-        cached = settings_cache["settings"]
-        if cached is None:
-            cached = load_settings(ctx.get_config)
-            settings_cache["settings"] = cached
-        return cached
+    # One cached snapshot; reloaded when the active or root ``config.yaml`` changes, so a UI edit
+    # takes effect on the next turn instead of at the next reload.
+    get_settings = SettingsLoader(ctx.get_config)
 
     router = Router(get_settings, get_state=lambda: getattr(ctx, "state", None))
 

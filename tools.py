@@ -264,6 +264,15 @@ def _status(router, settings: Settings, recent: int = 5, provider: Optional[str]
     unavailable = _grid_unavailable(router, settings, provider=target_provider)
     if unavailable:
         payload["grid_unavailable"] = unavailable
+    # Where the settings came from: only reported when the process could consult the root config,
+    # so a standalone deployment (no Hermes root to read) keeps byte-identical status output.
+    source = settings.source
+    if source.global_path:
+        payload["settings_source"] = {
+            "global_path": source.global_path,
+            "global_sha256": source.global_sha256 or None,
+            "overrides": list(source.overrides),
+        }
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 

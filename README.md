@@ -148,6 +148,29 @@ Two agent-facing tools are registered as well: `jev_effort_router_status` and `j
 All settings live under `plugins.entries.jev-effort-router.settings` and are editable from the Desktop settings
 form generated from `plugin.yaml`.
 
+### One global config for every home
+
+A setting resolves per key, most specific first:
+
+1. the active home's own `plugins.entries.jev-effort-router.settings` — an **optional per-home override**;
+2. the **global** block: the same subtree of the **root** home's `config.yaml` (`~/.hermes/config.yaml`
+   for the default home), read through the published plugin API
+   `hermes_cli.config_effective.load_root_config`, so a process launched as `-p <name>` reads the same file
+   as the gateway;
+3. the built-in default of `config.py`.
+
+So the block below belongs **once**, in the root `config.yaml`; every named profile inherits it and writes
+only the keys it wants to differ. The Desktop plugins form writes to the active home's `config.yaml`: edited
+from the default (root) profile it *is* the global block, and one edit reaches all homes without touching a
+profile's `config.yaml`. Edited from a named profile it writes that profile's override (the form then shows
+the override values, not the inherited ones).
+
+`status` reports `settings_source` (`global_path`, `global_sha256` of the block's content, `overrides` — the
+keys this home set itself) so each home can prove which file it read. A live process reloads the snapshot
+when the active or root `config.yaml` changes (mtime/size), so a UI edit lands on the next turn without a
+plugin reload. Without a global block — or in a process that cannot read the root config (a managed worker
+with a frozen snapshot, a standalone install) — resolution is exactly the per-home behaviour it always was.
+
 | Setting | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | Master switch. Off registers the plugin but never rewrites a request. |
@@ -178,7 +201,8 @@ form generated from `plugin.yaml`.
 
 Nothing the code already knows has to be repeated in a profile. With `decider: jev_console` the
 route catalogs come from `grid.py` and the effort contracts from `effort.py`, so the whole
-`plugins.entries.jev-effort-router` block is nine lines:
+`plugins.entries.jev-effort-router` block is nine lines — and it belongs once, in the root
+`config.yaml`, where every profile reads it:
 
 ```yaml
 plugins:

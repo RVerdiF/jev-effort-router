@@ -67,6 +67,13 @@ def _status_text(router, settings: Settings, recent: int = 5, provider: Optional
             f"{breaker['state']} ({breaker['consecutive_429']}/{breaker['threshold']} consecutive HTTP 429, "
             f"ttl {breaker['ttl_s']:.0f}s{opened})"
         )
+    source = payload.get("settings_source")
+    if source:
+        digest = (source.get("global_sha256") or "-")[:12]
+        overrides = ",".join(source.get("overrides") or []) or "none"
+        lines.append(
+            f"  settings from:  {source['global_path']} (global {digest}; this home sets: {overrides})"
+        )
     lines.extend(["", _grid_text(settings, provider=target_provider)])
     contracts = payload.get("effort_contracts")
     if contracts:
