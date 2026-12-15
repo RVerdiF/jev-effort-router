@@ -273,6 +273,8 @@ def _status(router, settings: Settings, recent: int = 5, provider: Optional[str]
             "global_sha256": source.global_sha256 or None,
             "overrides": list(source.overrides),
         }
+        if source.global_error:
+            payload["settings_source"]["error"] = source.global_error
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 

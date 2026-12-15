@@ -154,9 +154,12 @@ A setting resolves per key, most specific first:
 
 1. the active home's own `plugins.entries.jev-effort-router.settings` — an **optional per-home override**;
 2. the **global** block: the same subtree of the **root** home's `config.yaml` (`~/.hermes/config.yaml`
-   for the default home), read through the published plugin API
-   `hermes_cli.config_effective.load_root_config`, so a process launched as `-p <name>` reads the same file
-   as the gateway;
+   for the default home). It is read through the published plugin API
+   `hermes_cli.config_effective.load_root_config`, so a process launched as `-p <name>` reads the same
+   file as the gateway. A managed worker serving a named profile (the normal kanban/gateway session)
+   has only its frozen config snapshot and the core API refuses; the plugin then reads the root's
+   `config.yaml` directly via the published `hermes_yaml.safe_load` API, so named-profile sessions
+   still see the one global block instead of falling back to the built-in defaults;
 3. the built-in default of `config.py`.
 
 So the block below belongs **once**, in the root `config.yaml`; every named profile inherits it and writes
@@ -166,10 +169,11 @@ profile's `config.yaml`. Edited from a named profile it writes that profile's ov
 the override values, not the inherited ones).
 
 `status` reports `settings_source` (`global_path`, `global_sha256` of the block's content, `overrides` — the
-keys this home set itself) so each home can prove which file it read. A live process reloads the snapshot
-when the active or root `config.yaml` changes (mtime/size), so a UI edit lands on the next turn without a
-plugin reload. Without a global block — or in a process that cannot read the root config (a managed worker
-with a frozen snapshot, a standalone install) — resolution is exactly the per-home behaviour it always was.
+keys this home set itself, and `error` when a global block exists on disk but cannot be read) so each home
+can prove which file it read; an unreadable global block is a visible error, never a silent fallback to
+defaults. A live process reloads the snapshot when the active or root `config.yaml` changes (mtime/size),
+so a UI edit lands on the next turn without a plugin reload. Without a global block — or in a standalone
+install outside Hermes — resolution is exactly the per-home behaviour it always was.
 
 | Setting | Default | Meaning |
 |---|---|---|

@@ -74,6 +74,8 @@ def _status_text(router, settings: Settings, recent: int = 5, provider: Optional
         lines.append(
             f"  settings from:  {source['global_path']} (global {digest}; this home sets: {overrides})"
         )
+        if source.get("error"):
+            lines.append(f"  settings error: {source['error']}")
     lines.extend(["", _grid_text(settings, provider=target_provider)])
     contracts = payload.get("effort_contracts")
     if contracts:
