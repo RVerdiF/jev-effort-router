@@ -664,6 +664,9 @@ class SettingsSource:
     global_path: str = ""
     global_sha256: str = ""
     overrides: Tuple[str, ...] = ()
+    #: Non-empty when a global block exists on disk but could not be read/parsed. Reported so a
+    #: broken global layer is visible instead of silently resolving to the built-in defaults.
+    global_error: str = ""
 
 
 @dataclass(frozen=True)
@@ -1037,31 +1040,71 @@ def _plugin_settings_from(config: Any) -> Mapping[str, Any]:
     return node if isinstance(node, Mapping) else {}
 
 
-def _read_global_layer() -> Tuple[Mapping[str, Any], str]:
-    """``(settings, path)`` of the root home's block; ``({}, "")`` outside a Hermes process.
+def _read_root_config_file(path: Path) -> Tuple[Mapping[str, Any], str]:
+    """Read the root home's ``config.yaml`` directly (the file the Desktop plugins form writes).
+
+    Used only when the published ``load_root_config`` refuses: a managed worker serving a named
+    profile runs with a frozen config snapshot for the *active* home, and the core raises
+    ``RootConfigUnavailable`` rather than hand back that snapshot as the root's. The root's own
+    file is still on disk and is the single block every profile must read, so the plugin reads
+    the ``plugins.entries.jev-effort-router.settings`` subtree itself. Returns
+    ``(block, error)``; a missing file is not an error (no global block, retrocompatible), a file
+    that exists but cannot be parsed is.
+    """
+    if not path.exists():
+        return {}, ""
+    try:
+        from hermes_yaml import safe_load
+    except Exception as exc:  # noqa: BLE001 - outside Hermes there is no reader
+        return {}, f"global config reader unavailable ({type(exc).__name__})"
+    try:
+        document = safe_load(path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001 - report it, never break the turn
+        return {}, f"global config at {path} could not be parsed ({type(exc).__name__})"
+    if document is None:
+        return {}, ""
+    if not isinstance(document, Mapping):
+        return {}, f"global config at {path} is not a mapping"
+    return _plugin_settings_from(document), ""
+
+
+def _read_global_layer() -> Tuple[Mapping[str, Any], str, str]:
+    """``(settings, path, error)`` of the root home's block; ``({}, "", "")`` outside Hermes.
 
     The root comes from ``hermes_cli.config_effective.load_root_config`` — the published plugin
     API for settings that describe the machine rather than a profile: it resolves the root from
     ``HERMES_HOME``, not from the caller's profile scope, so a process launched with
-    ``-p <name>`` reads the same file as the gateway in the root home. A root the process cannot
-    read (a managed worker only has its frozen snapshot) answers ``({}, path)`` and the plugin
-    then resolves from the active home alone.
+    ``-p <name>`` reads the same file as the gateway in the root home. When that API refuses
+    (a managed worker serving a named profile has only its frozen snapshot — the normal way a
+    profile session runs in kanban and in the gateway), the root file itself is read directly
+    so the named profile still sees the one global block instead of falling back to defaults.
+    A readable file with no block is not an error; an unreadable one is reported.
     """
     try:
         from hermes_cli.config_effective import load_root_config
         from hermes_constants import get_default_hermes_root
     except Exception:  # noqa: BLE001 - outside Hermes the global layer does not exist
-        return {}, ""
+        return {}, "", ""
     path = Path(get_default_hermes_root()) / "config.yaml"
     try:
         root = load_root_config()
     except Exception as exc:  # noqa: BLE001 - a config read never breaks a turn
-        logger.debug(
-            "jev-effort-router: root config not readable (%s); using the active home only",
-            type(exc).__name__,
-        )
-        return {}, str(path)
-    return _plugin_settings_from(root), str(path)
+        global_map, error = _read_root_config_file(path)
+        if error:
+            logger.warning(
+                "jev-effort-router: global settings block at %s is not readable: %s",
+                path,
+                error,
+            )
+        elif not global_map:
+            logger.debug(
+                "jev-effort-router: root config not readable via core (%s) and %s has no "
+                "global block; using the active home only",
+                type(exc).__name__,
+                path,
+            )
+        return global_map, str(path), error
+    return _plugin_settings_from(root), str(path), ""
 
 
 def load_global_settings() -> Mapping[str, Any]:
@@ -1071,6 +1114,7 @@ def load_global_settings() -> Mapping[str, Any]:
     every caller then falls through to the active home's own block and the built-in defaults.
     """
     return _read_global_layer()[0]
+
 
 
 def _layer_digest(settings: Mapping[str, Any]) -> str:
@@ -1145,8 +1189,9 @@ def load_settings(
     """
     read_profile = get_config if callable(get_config) else (lambda _key, default=None: default)
     global_path = ""
+    global_error = ""
     if global_settings is None:
-        global_map, global_path = _read_global_layer()
+        global_map, global_path, global_error = _read_global_layer()
     else:
         global_map = global_settings if isinstance(global_settings, Mapping) else {}
     read, overrides = _merged_reader(read_profile, global_map)
@@ -1232,6 +1277,7 @@ def load_settings(
             global_path=global_path,
             global_sha256=_layer_digest(global_map),
             overrides=tuple(overrides),
+            global_error=global_error,
         ),
     )
     # Sanitized on purpose: the message names the setting at fault and never its value, and it is

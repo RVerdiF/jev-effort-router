@@ -69,18 +69,31 @@ def _install_fake_core(monkeypatch, tmp_path) -> _FakeRoot:
     config_effective = types.ModuleType("hermes_cli.config_effective")
     config_effective.load_root_config = fake.load_root_config
     config_effective.RootConfigUnavailable = RootConfigUnavailable
+    # The direct-file fallback parses the root config through the published ``hermes_yaml``
+    # API. JSON is valid YAML, so the fake reader is ``json.loads`` over the temp file.
+    hermes_yaml = types.ModuleType("hermes_yaml")
+    hermes_yaml.safe_load = json.loads
     hermes_cli = types.ModuleType("hermes_cli")
     hermes_cli.__path__ = []  # type: ignore[attr-defined]
     hermes_cli.config = hermes_config
     hermes_cli.config_effective = config_effective
     for name, module in {
         "hermes_constants": hermes_constants,
+        "hermes_yaml": hermes_yaml,
         "hermes_cli": hermes_cli,
         "hermes_cli.config": hermes_config,
         "hermes_cli.config_effective": config_effective,
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
     return fake
+
+
+def _write_root_config(fake: _FakeRoot, block=None) -> Path:
+    """Write the root home's ``config.yaml`` with ``block`` under the plugin's settings entry."""
+    path = fake.root / "config.yaml"
+    document = {"plugins": {"entries": {"jev-effort-router": {"settings": block}}}}
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
 
 
 def _reader(block):
@@ -197,6 +210,97 @@ def test_a_malformed_global_block_is_ignored(monkeypatch, tmp_path):
 
     assert load_global_settings() == {}
     assert load_settings(_reader({})).decider == "jev"
+
+
+# -- the managed-worker path: load_root_config refuses, the root file is still read -----------
+
+
+def test_a_managed_worker_serving_a_named_profile_reads_the_root_block_from_disk(monkeypatch, tmp_path):
+    """The normal kanban/gateway session: frozen snapshot + RootConfigUnavailable, empty home.
+
+    The named profile used to fall through to the built-in defaults (decider jev, timeout 2.0).
+    It must instead read the same global block the root home carries.
+    """
+    fake = _install_fake_core(monkeypatch, tmp_path)
+    fake.failure = RootConfigUnavailable("a managed worker serving a named profile")
+    root_config = _write_root_config(fake, dict(LEGACY_BLOCK))
+
+    settings = load_settings(_reader({}))
+
+    assert settings.decider == "jev_console"
+    assert settings.timeout_s == 3.0
+    assert settings.console_api_key_env == "OPENCODE_GO_API_KEY"
+    assert list(settings.routable_providers) == ["opencode-go", "commandcode", "openai-codex", "anthropic"]
+    assert settings.source.global_path == str(root_config)
+    assert len(settings.source.global_sha256) == 64
+    assert settings.source.overrides == ()
+    assert settings.source.global_error == ""
+
+
+def test_the_managed_worker_read_matches_the_core_read(monkeypatch, tmp_path):
+    fake = _install_fake_core(monkeypatch, tmp_path)
+    fake.settings = dict(LEGACY_BLOCK)
+    root_config = _write_root_config(fake, dict(LEGACY_BLOCK))
+
+    via_core = load_settings(_reader({}))
+    fake.failure = RootConfigUnavailable("a managed worker serving a named profile")
+    via_file = load_settings(_reader({}))
+
+    assert _without_source(via_core) == _without_source(via_file)
+    assert via_core.source.global_sha256 == via_file.source.global_sha256
+    assert via_file.source.global_path == str(root_config)
+
+
+def test_a_named_profile_still_overrides_a_key_read_from_the_root_file(monkeypatch, tmp_path):
+    fake = _install_fake_core(monkeypatch, tmp_path)
+    fake.failure = RootConfigUnavailable("a managed worker serving a named profile")
+    _write_root_config(fake, dict(LEGACY_BLOCK))
+
+    settings = load_settings(_reader({"timeout_s": 8.5}))
+
+    assert settings.timeout_s == 8.5
+    assert settings.decider == "jev_console"
+    assert settings.source.overrides == ("timeout_s",)
+
+
+def test_a_managed_worker_without_a_root_file_keeps_the_old_profile_only_behaviour(monkeypatch, tmp_path):
+    fake = _install_fake_core(monkeypatch, tmp_path)
+    fake.failure = RootConfigUnavailable("a managed worker serving a named profile")
+
+    settings = load_settings(_reader({"timeout_s": 7.0}))
+
+    assert settings.timeout_s == 7.0
+    assert settings.source.global_sha256 == ""
+    assert settings.source.global_error == ""
+
+
+def test_an_unparseable_root_file_is_a_visible_error_not_silent_defaults(monkeypatch, tmp_path):
+    fake = _install_fake_core(monkeypatch, tmp_path)
+    fake.failure = RootConfigUnavailable("a managed worker serving a named profile")
+    (fake.root / "config.yaml").write_text("plugins: [not: closed\n", encoding="utf-8")
+
+    settings = load_settings(_reader({}))
+
+    assert settings.source.global_sha256 == ""
+    assert settings.source.global_error
+    assert "could not be parsed" in settings.source.global_error
+
+    payload = json.loads(_status(_BareRouter(), settings))
+    assert payload["settings_source"]["global_sha256"] is None
+    assert payload["settings_source"]["error"] == settings.source.global_error
+
+
+def test_the_cli_status_shows_a_global_layer_error(monkeypatch, tmp_path):
+    from commands import _status_text
+
+    fake = _install_fake_core(monkeypatch, tmp_path)
+    fake.failure = RootConfigUnavailable("a managed worker serving a named profile")
+    (fake.root / "config.yaml").write_text("plugins: [not: closed\n", encoding="utf-8")
+
+    out = _status_text(_BareRouter(), load_settings(_reader({})))
+
+    assert "settings error:" in out
+    assert "could not be parsed" in out
 
 
 def test_outside_hermes_there_is_no_global_layer(monkeypatch):

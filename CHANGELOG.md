@@ -12,16 +12,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   the active home's own `plugins.entries.jev-effort-router.settings` (an optional override), then
   the same subtree of the **root** home's `config.yaml` — read through the published plugin API
   `hermes_cli.config_effective.load_root_config`, so a process launched as `-p <name>` reads the
-  same file as the gateway — then the built-in default. The Desktop plugins form writes the active
-  home's `config.yaml`; open in the default (root) profile it edits exactly the global block, and
-  one edit reaches all nine homes with no profile `config.yaml` touched. With no global block (or
-  in a process that cannot read the root config: a managed worker's frozen snapshot, a standalone
-  install) resolution is byte-for-byte the previous per-home behaviour.
+  same file as the gateway — then the built-in default. When `load_root_config` refuses (a managed
+  worker serving a named profile has only its frozen snapshot — the normal kanban/gateway session),
+  the plugin reads the root's `config.yaml` directly through `hermes_yaml.safe_load`, so named-profile
+  sessions read the same global block instead of falling back to defaults. The Desktop plugins form
+  writes the active home's `config.yaml`; open in the default (root) profile it edits exactly the
+  global block, and one edit reaches all nine homes with no profile `config.yaml` touched. With no
+  global block (or in a standalone install) resolution is byte-for-byte the previous per-home
+  behaviour.
 - **`status` reports where the settings came from.** `settings_source` carries `global_path`,
-  `global_sha256` (the digest of the global block's content, ignoring key order and formatting) and
-  `overrides` (the keys this home set itself); `commands._status_text` prints the same as a
-  `settings from:` line. Absent when the process consulted no root config, so a standalone
-  deployment's status output is unchanged.
+  `global_sha256` (the digest of the global block's content, ignoring key order and formatting),
+  `overrides` (the keys this home set itself) and `error` when an existing root block cannot be
+  read/parsed; `commands._status_text` prints the same as a `settings from:` / `settings error:`
+  line. Absent when the process consulted no root config, so a standalone deployment's status
+  output is unchanged.
 - **Live reload on a config edit.** `config.SettingsLoader` replaces the process-lifetime snapshot:
   it re-reads the settings only when the active or root `config.yaml` changes (mtime/size), so a UI
   edit lands on the next turn instead of at the next reload. A reload that fails keeps the previous
@@ -29,11 +33,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Tests
 
-- `tests/test_global_settings.py` (18 tests) pins the merge (global fills, per-home key wins, a
+- `tests/test_global_settings.py` (24 tests) pins the merge (global fills, per-home key wins, a
   per-home null is a declared value), the migration proof (the real 13-key block read from the root
-  resolves identically to the same block read from the home), the failure modes (unreadable root
-  config, malformed block, no Hermes at all), the change token and the reload/failure/invalidate
-  behaviour of `SettingsLoader`, and the `settings_source` block on both status surfaces.
+  resolves identically to the same block read from the home), the managed-worker path
+  (`load_root_config` raising `RootConfigUnavailable` with an empty profile block still reads the
+  root file; an unparseable root file is a visible `settings_source.error`), the failure modes
+  (unreadable root config, malformed block, no Hermes at all), the change token and the
+  reload/failure/invalidate behaviour of `SettingsLoader`, and the `settings_source` block on both
+  status surfaces.
 - `tests/test_global_config_migration.py` runs the migration script's own round-trip (`selftest`).
 
 ### Migration
