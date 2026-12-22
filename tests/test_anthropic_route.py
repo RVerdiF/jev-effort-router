@@ -41,8 +41,8 @@ from effort import (
 from grid import ANTHROPIC_GRID
 
 HAIKU = "claude-haiku-5-5"
-SONNET = "claude-sonnet-5-5"
-OPUS = "claude-opus-5-5"
+SONNET = "claude-sonnet-5-6"
+OPUS = "claude-opus-5-6"
 
 ANTHROPIC_CONFIG = {"decider": "jev_console", "routable_providers": ["anthropic"]}
 
@@ -474,3 +474,75 @@ def test_the_core_alias_names_the_same_routable_route(tmp_path, monkeypatch):
     assert result is not None
     assert result["request"]["model"] == HAIKU
     assert result["request"]["output_config"] == {"effort": "low"}
+
+
+# -- the 5.6 generation upgrade ------------------------------------------------
+
+
+def test_the_grid_carries_opus_and_sonnet_5_6_and_keeps_haiku_5_5():
+    """Card t_89bd70b5: Opus/Sonnet moved to ``5-6``, Haiku stays ``5-5``."""
+    assert HAIKU == "claude-haiku-5-5"
+    assert SONNET == "claude-sonnet-5-6"
+    assert OPUS == "claude-opus-5-6"
+    assert [entry.model_id for entry in ANTHROPIC_GRID] == [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+    ]
+    # The previous generation ids are no longer on the grid or in the catalog.
+    assert "claude-opus-4-1" not in ANTHROPIC_MODELS
+    assert "claude-sonnet-4-1" not in ANTHROPIC_MODELS
+
+
+def test_the_route_default_model_is_sonnet_5_6():
+    from config import ROUTE_DEFAULT_MODELS
+
+    assert ROUTE_DEFAULT_MODELS["anthropic"] == "claude-sonnet-5-6"
+    assert _settings(ANTHROPIC_CONFIG).effective(provider="anthropic").default_model == SONNET
+
+
+def test_the_5_6_ids_carry_the_family_caps_and_a_superseded_id_is_omitted():
+    from effort import model_reasoning_policy
+
+    opus = model_reasoning_policy(OPUS, provider="anthropic")
+    sonnet = model_reasoning_policy(SONNET, provider="anthropic")
+    haiku = model_reasoning_policy(HAIKU, provider="anthropic")
+    assert opus.accepted_levels == ("low", "medium", "high")
+    assert sonnet.accepted_levels == ("low", "medium", "high")
+    assert haiku.accepted_levels == ("low", "medium", "high", "max")
+    assert opus.omitted is False and sonnet.omitted is False and haiku.omitted is False
+    # A superseded id is not in the catalog: no policy, field omitted, never clamped.
+    old = model_reasoning_policy("claude-opus-4-1", provider="anthropic")
+    assert old.omitted is True
+    assert resolve_effort("claude-opus-4-1", "high", provider="anthropic") is None
+
+
+@pytest.mark.parametrize("model", [OPUS, SONNET])
+def test_the_5_6_ids_put_the_decided_level_in_output_config_on_the_wire(model, tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENCODE_CONSOLE_API_KEY", "test-console-key")
+    transport = StubTransport(
+        [StubResponse(decision_payload("1", 0.95, "high", 0.9, grid_size=1))]
+    )
+    config = dict(ANTHROPIC_CONFIG, grids={"anthropic": [f"{model}: profile"]})
+    router, settings = build(tmp_path, transport, config=config)
+    monkeypatch.setattr(router, "_data_dir", lambda: str(tmp_path / "audit"))
+
+    result = anthropic_route(
+        router,
+        anthropic_request(model=model, effort="medium"),
+        model=model,
+        turn_id=f"anthropic-56-{model}",
+        session_id=f"anthropic-56-{model}",
+    )
+
+    assert result is not None
+    routed = result["request"]
+    assert routed["model"] == model
+    assert routed["output_config"] == {"effort": "high"}
+    assert routed["thinking"] == {"type": "adaptive", "display": "summarized"}
+    assert "reasoning_effort" not in routed
+    assert "reasoning_config" not in routed
+    record = router.tail(settings, limit=1)[0]
+    assert record["wire_model"] == model
+    assert record["effort"] == "high"
+    assert record["effort_requested"] == "high"

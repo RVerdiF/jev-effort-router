@@ -41,8 +41,8 @@ from config import (
 NATIVE = "anthropic"
 COMMANDCODE = "commandcode"
 HAIKU = "claude-haiku-5-5"
-SONNET = "claude-sonnet-5-5"
-OPUS = "claude-opus-5-5"
+SONNET = "claude-sonnet-5-6"
+OPUS = "claude-opus-5-6"
 
 SESSION_ID = "20261111_233528_179895"
 

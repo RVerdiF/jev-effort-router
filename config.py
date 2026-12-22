@@ -112,7 +112,8 @@ CODEX_ALLOWLIST = frozenset(CODEX_MODELS)
 
 #: The ``anthropic`` route's catalog: the ids its Messages API serves, taken from the route's own
 #: grid so the cap and the built-in catalog cannot drift apart. The ids are the bare ones the
-#: provider's model cache lists (no ``anthropic/`` prefix, no date suffix on the 5.5 families).
+#: provider's model cache lists (no ``anthropic/`` prefix, no date suffix: ``5-6`` on Opus and
+#: Sonnet, ``5-5`` on Haiku).
 ANTHROPIC_MODELS: Tuple[str, ...] = tuple(entry.model_id for entry in ANTHROPIC_GRID)
 ANTHROPIC_ALLOWLIST = frozenset(ANTHROPIC_MODELS)
 
@@ -122,7 +123,7 @@ ANTHROPIC_ALLOWLIST = frozenset(ANTHROPIC_MODELS)
 #: than the cheapest one. Every other route keeps the first-catalog-entry behaviour.
 ROUTE_DEFAULT_MODELS: Mapping[str, str] = MappingProxyType(
     {
-        ANTHROPIC_PROVIDER: "claude-sonnet-5-5",
+        ANTHROPIC_PROVIDER: "claude-sonnet-5-6",
     }
 )
 

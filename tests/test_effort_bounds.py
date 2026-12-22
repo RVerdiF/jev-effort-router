@@ -38,8 +38,8 @@ from grid import ANTHROPIC_GRID, Entry
 from state import EFFORT_QUESTION_ID, build_questions
 
 HAIKU = "claude-haiku-5-5"
-SONNET = "claude-sonnet-5-5"
-OPUS = "claude-opus-5-5"
+SONNET = "claude-sonnet-5-6"
+OPUS = "claude-opus-5-6"
 
 #: The owner's declaration for the ``anthropic`` route (card t_b477e209): the per-family caps
 #: that used to omit a level now bound it — Haiku ``medium..max``, Sonnet ``medium..high``, Opus

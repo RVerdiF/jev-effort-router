@@ -45,7 +45,7 @@ DEEPSEEK_DESCRIPTION_EXCEPTION = frozenset(
     }
 )
 
-ANTHROPIC_CAPPED = ("claude-opus-5-5", "claude-sonnet-5-5")
+ANTHROPIC_CAPPED = ("claude-opus-5-6", "claude-sonnet-5-6")
 ANTHROPIC_HAIKU = "claude-haiku-5-5"
 
 
@@ -252,7 +252,7 @@ def test_a_level_above_the_anthropic_cap_is_omitted_and_never_clamped(legacy, mi
         # The level the family does accept still goes out verbatim.
         assert (
             resolve_effort(
-                "claude-opus-5-5", "high", provider="anthropic", effort_maps=settings.effort_maps
+                "claude-opus-5-6", "high", provider="anthropic", effort_maps=settings.effort_maps
             )
             == "high"
         )
