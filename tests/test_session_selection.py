@@ -22,7 +22,7 @@ The five properties under test:
 The row fixture is the **real** one the job-search session wrote
 (``profiles/job-search/state.db``, session ``20261111_180552_34faa4``): the UI chose
 ``claude-haiku-5-5`` on ``anthropic`` with effort ``medium``, while the agent ran
-``claude-sonnet-5-5`` with effort ``high`` on the same route.
+``claude-sonnet-5-6`` with effort ``high`` on the same route.
 """
 
 from __future__ import annotations
@@ -50,8 +50,8 @@ from router import wire_effort
 
 NATIVE = "anthropic"
 HAIKU = "claude-haiku-5-5"
-SONNET = "claude-sonnet-5-5"
-OPUS = "claude-opus-5-5"
+SONNET = "claude-sonnet-5-6"
+OPUS = "claude-opus-5-6"
 
 #: The session the planner card diagnosed.
 SESSION_ID = "20261111_180552_34faa4"

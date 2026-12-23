@@ -169,7 +169,8 @@ CODEX_GRID: Tuple[Entry, ...] = (
 #:
 #: One entry per Claude family, each at the newest version the provider's own model list carries.
 #: **Source of the ids:** the Hermes provider-model cache for ``anthropic``
-#: (``<HERMES_HOME>/provider_models_cache.json`` → ``anthropic.models``, read 2026-11-10), which is
+#: (``<HERMES_HOME>/provider_models_cache.json`` → ``anthropic.models``, re-read 2026-12-22:
+#: ``claude-haiku-5-5``, ``claude-sonnet-5-6``, ``claude-opus-5-6``), which is
 #: the cached answer of the provider profile's ``/v1/models`` call
 #: (``core/plugins/model-providers/anthropic/__init__.py::fetch_models``). The ids are copied
 #: verbatim from that list — never composed from a family name — so no entry here can name a
@@ -183,7 +184,7 @@ CODEX_GRID: Tuple[Entry, ...] = (
 #: through the transport's own judgement, and a pre-adaptive-thinking model gets no such field —
 #: the level is then omitted, never invented.
 #:
-#: ``claude-sonnet-5-5`` is also the route's default model (``config.ROUTE_DEFAULT_MODELS``).
+#: ``claude-sonnet-5-6`` is also the route's default model (``config.ROUTE_DEFAULT_MODELS``).
 ANTHROPIC_GRID: Tuple[Entry, ...] = (
     Entry(
         "claude-haiku-5-5",
@@ -191,12 +192,12 @@ ANTHROPIC_GRID: Tuple[Entry, ...] = (
         "classification and other high-volume chores",
     ),
     Entry(
-        "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
         "human-facing messages and writing, careful single-file or refined code changes, "
         "code review",
     ),
     Entry(
-        "claude-opus-5-5",
+        "claude-opus-5-6",
         "planning, orchestration, architecture, multi-step debugging and deep analysis",
     ),
 )

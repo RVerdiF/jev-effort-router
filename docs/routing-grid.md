@@ -146,21 +146,23 @@ clamped onto another rung.
 | # | Model id | Profile line sent to Jev | Scope / Notes |
 |---|---|---|---|
 | 1 | `claude-haiku-5-5` | routine and well-scoped agentic coding, quick edits, summaries, extraction, classification and other high-volume chores | Haiku; effort up to `max` |
-| 2 | `claude-sonnet-5-5` | human-facing messages and writing, careful single-file or refined code changes, code review | Sonnet; effort up to `high`; the route's default model |
-| 3 | `claude-opus-5-5` | planning, orchestration, architecture, multi-step debugging and deep analysis | Opus; effort up to `high` |
+| 2 | `claude-sonnet-5-6` | human-facing messages and writing, careful single-file or refined code changes, code review | Sonnet; effort up to `high`; the route's default model |
+| 3 | `claude-opus-5-6` | planning, orchestration, architecture, multi-step debugging and deep analysis | Opus; effort up to `high` |
 
 The ids are copied verbatim from the provider's own model list — the Hermes provider-model cache for
-`anthropic` (`<HERMES_HOME>/provider_models_cache.json` → `anthropic.models`), which is the cached answer
+`anthropic` (`<HERMES_HOME>/provider_models_cache.json` → `anthropic.models`, re-read 2026-12-22:
+`claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`), which is the cached answer
 of the profile's `/v1/models` call (`core/plugins/model-providers/anthropic/__init__.py::fetch_models`).
-One entry per family, newest version: no id is composed from a family name, and the older `claude-*-4-*`
-ids the same list carries are deliberately not offered (a longer Choice list dilutes the decision, and
-those families are superseded).
+One entry per family, newest version: Opus and Sonnet moved to `5-6` while Haiku stays at `5-5` (the
+newest the provider lists for that family); no id is composed from a family name, and the older
+`claude-*-4-*` ids and the `claude-fable-*` family the same list carries are deliberately not offered
+(a longer Choice list dilutes the decision, and those families are superseded or out of scope).
 
 **Effort caps are per family, and they are this plugin's decision, not a wire limit:**
 
 | Model | Offered / accepted levels | Why |
 |---|---|---|
-| `claude-sonnet-5-5`, `claude-opus-5-5` | `low`, `medium`, `high` | a `max`/`xhigh` turn on these families costs several times a `high` one, and this deployment has no measured need for it |
+| `claude-sonnet-5-6`, `claude-opus-5-6` | `low`, `medium`, `high` | a `max`/`xhigh` turn on these families costs several times a `high` one, and this deployment has no measured need for it |
 | `claude-haiku-5-5` | `low`, `medium`, `high`, `max` | the high-volume family: the wire accepts `max` (`ADAPTIVE_EFFORT_MAP` maps it to itself) and the cap is what keeps the other two down |
 
 `max` is only **offered** where the route declares it, so an operator `effort_maps` entry is still the
@@ -187,8 +189,8 @@ for this route (card t_b477e209): `opus` `low..medium`, `sonnet` `medium..high`,
 effort_maps:
   anthropic:
     claude-haiku-5-5:  {min: medium, max: max}
-    claude-sonnet-5-5: {min: medium, max: high}
-    claude-opus-5-5:   {min: low,    max: medium}
+    claude-sonnet-5-6: {min: medium, max: high}
+    claude-opus-5-6:   {min: low,    max: medium}
 ```
 
 - **The pair *is* the contract.** `accepted` is derived from it — the askable levels between the bounds,

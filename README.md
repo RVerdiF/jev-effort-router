@@ -287,10 +287,10 @@ plugins:
           grids:
             anthropic:
               - "claude-haiku-5-5: routine and well-scoped agentic coding, quick edits, summaries, extraction, classification and other high-volume chores"
-              - "claude-sonnet-5-5: human-facing messages and writing, careful single-file or refined code changes, code review"
-              - "claude-opus-5-5: planning, orchestration, architecture, multi-step debugging and deep analysis"
+              - "claude-sonnet-5-6: human-facing messages and writing, careful single-file or refined code changes, code review"
+              - "claude-opus-5-6: planning, orchestration, architecture, multi-step debugging and deep analysis"
   ```
-  Its catalog (`ANTHROPIC_GRID`) carries one id per family, copied from the provider's own model list (the Hermes cache at `<HERMES_HOME>/provider_models_cache.json` → `anthropic`), and the effort caps are per family: `low`/`medium`/`high` on Sonnet and Opus, plus `max` on Haiku. `claude-sonnet-5-5` is the route's default model, i.e. what a degraded turn keeps. The level is written to `output_config.effort` inside the `output_config` the transport already built — never to a top-level `reasoning_effort`, which is not a Messages field, and never by adding the container itself.
+  Its catalog (`ANTHROPIC_GRID`) carries one id per family, copied from the provider's own model list (the Hermes cache at `<HERMES_HOME>/provider_models_cache.json` → `anthropic`), and the effort caps are per family: `low`/`medium`/`high` on Sonnet and Opus, plus `max` on Haiku. `claude-sonnet-5-6` is the route's default model, i.e. what a degraded turn keeps. The level is written to `output_config.effort` inside the `output_config` the transport already built — never to a top-level `reasoning_effort`, which is not a Messages field, and never by adding the container itself.
 - **Effort verification**: Reasoning effort levels are never guessed. Each opt-in route declares its own contract in `effort.py` with the model's **real measured ladder** plus explicit overrides so no rung falls into silence:
   - `opencode-go` / `deepseek-v4.1-flash`: accepted `high`/`max`; overrides `minimal→high`, `low→high`, `medium→high`, `xhigh→max`, `ultra→max`. Probe of 2026-12-14: `GET https://opencode.ai/zen/go/v1/models` declares `capabilities.reasoning.effort = [low, high, max]` while the measured ladder was flat (low 236 / medium 235 / high 230 reasoning tokens, max 267), and the route validates nothing (`bogus-level` → HTTP 200).
   - `commandcode` / `deepseek/deepseek-v4.1-flash`: accepted `medium`/`high`/`max`; overrides `minimal→medium`, `low→medium`, `xhigh→max`, `ultra→max`. Probe of 2026-12-14: the endpoint validates `off|low|medium|high|xhigh|max` (`minimal`/`none` → HTTP 400) and the measured ladder was low 213 / medium 310 / high 288 / max 352 reasoning tokens.
@@ -446,8 +446,8 @@ clamped — **unless the operator declares a range for the model** in `effort_ma
 effort_maps:
   anthropic:
     claude-haiku-5-5:  {min: medium, max: max}
-    claude-sonnet-5-5: {min: medium, max: high}
-    claude-opus-5-5:   {min: low,    max: medium}
+    claude-sonnet-5-6: {min: medium, max: high}
+    claude-opus-5-6:   {min: low,    max: medium}
 ```
 
 A `min`/`max` entry *is* the contract: `accepted` is derived from the pair, the effort question then offers

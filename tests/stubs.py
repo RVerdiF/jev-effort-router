@@ -169,7 +169,7 @@ def codex_request(
 
 def anthropic_request(
     *,
-    model: str = "claude-sonnet-5-5",
+    model: str = "claude-sonnet-5-6",
     messages: Optional[List[Dict[str, Any]]] = None,
     effort: str = "medium",
     thinking: bool = True,

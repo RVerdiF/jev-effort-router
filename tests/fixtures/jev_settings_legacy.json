@@ -25,8 +25,8 @@
     ],
     "anthropic": [
       "claude-haiku-5-5: routine and well-scoped agentic coding, quick edits, summaries, extraction, classification and other high-volume chores",
-      "claude-sonnet-5-5: human-facing messages and writing, careful single-file or refined code changes, code review",
-      "claude-opus-5-5: planning, orchestration, architecture, multi-step debugging and deep analysis"
+      "claude-sonnet-5-6: human-facing messages and writing, careful single-file or refined code changes, code review",
+      "claude-opus-5-6: planning, orchestration, architecture, multi-step debugging and deep analysis"
     ]
   },
   "effort_maps": {

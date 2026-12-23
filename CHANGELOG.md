@@ -4,6 +4,26 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-22
+
+### Changed
+
+- **Anthropic route grid moved to Opus 5.6 and Sonnet 5.6.** `grid.ANTHROPIC_GRID` now carries
+  `claude-haiku-5-5`, `claude-sonnet-5-6` and `claude-opus-5-6` — the ids copied verbatim from the
+  provider's model cache (`<HERMES_HOME>/provider_models_cache.json` → `anthropic.models`,
+  re-read 2026-12-22). Haiku stays on `5-5` (the newest id that family lists); the `claude-fable-*`
+  family and the older versions are deliberately not offered. Descriptions per family and grid
+  positions are unchanged, so the criteria strings Jev is sent did not change.
+- **Effort caps unchanged, now keyed by the new ids.** `effort.ANTHROPIC_MODEL_LEVELS` declares
+  `low`/`medium`/`high` for `claude-opus-5-6` and `claude-sonnet-5-6`, and `low`/`medium`/`high`/`max`
+  for `claude-haiku-5-5`. A level outside a family's cap is still omitted, never clamped; an id
+  that is not in the catalog is omitted too.
+- **Route default model is `claude-sonnet-5-6`.** `config.ROUTE_DEFAULT_MODELS["anthropic"]` follows
+  the grid, so a degraded turn keeps the current Sonnet rather than the superseded `5-5` id.
+- Docs (`README.md`, `docs/routing-grid.md`), the legacy settings fixture and the Anthropic route
+  tests were updated to the new ids, with new cases pinning the grid, the family caps, the default
+  model, the omitted superseded id and the `output_config.effort` wire for both 5.6 ids.
+
 ## [0.10.0] - 2026-12-15
 
 ### Added

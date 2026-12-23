@@ -1,5 +1,5 @@
 name: jev-effort-router
-version: 0.10.0
+version: 0.11.0
 manifest_version: 2
 api_version: 1
 description: Route user turns to the best model and reasoning effort via pluggable deciders (TypeSafe Jev or OpenAI-compatible).

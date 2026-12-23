@@ -800,8 +800,8 @@ CODEX_REASONING_POLICIES: Dict[str, ModelReasoningPolicy] = {
 #: (``ADAPTIVE_EFFORT_MAP`` maps ``max``→``max``) and the cap is what keeps the other two down.
 #: ``default_effort`` still excludes ``max``, so a degraded turn is never the expensive one.
 ANTHROPIC_MODEL_LEVELS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
-    ("claude-opus-5-5", ("low", "medium", "high")),
-    ("claude-sonnet-5-5", ("low", "medium", "high")),
+    ("claude-opus-5-6", ("low", "medium", "high")),
+    ("claude-sonnet-5-6", ("low", "medium", "high")),
     ("claude-haiku-5-5", ("low", "medium", "high", "max")),
 )
 
